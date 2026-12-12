@@ -111,7 +111,9 @@ team has reported this privately to the committee. Prefer not embedding them in 
 
 ## 9. What the backend does NOT do yet
 
-1. No live MAGMA polling in the demo (fixtures only); live code exists but is mock-tested.
+1. No continuous live MAGMA polling in the demo: `WORKER_MODE=fixtures`. Live mode was verified
+   once on 12 Dec (login, `volcano/list`, `var`) and that snapshot is what the demo database now
+   holds; the rest of the code is mock-tested.
 2. No real SMS or push: deliveries are marked `provider_msg_id = 'simulated'` when no gateway is
    configured. The UI should say "terkirim (simulasi)".
 3. No `/api/impact` chart beyond raw counters (P1).

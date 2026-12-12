@@ -30,6 +30,8 @@ Ketentuan Teknis 9 requires listing the AI assistants used during development.
 
 ## Not covered
 
-- Live MAGMA mode was not executed; it is covered by mocked tests.
+- Live MAGMA mode ran once on 12 Dec 2026 (login, `volcano/list`, `var`); continuous polling was
+  not exercised. The second-report path failed on that run and is now covered by
+  `tests/test_ingest_repeat.py`.
 - The GPX parser was tested with synthetic files, not a real route from a park authority.
 - Frontend code is outside this repository.

@@ -18,7 +18,7 @@ running something on this laptop; the rest are **read from docs**.
 | F6 | Branch **`nimoja`** for all work. No other branches except throwaway local test branches deleted immediately. Never commit or push to `main`/`master`. |
 | F7 | No feature code until Phase 0, 1, 2 are approved. Ask permission before any `brew install`. |
 | F8 | Secrets only in `.env` (git-ignored). Never in code, commits, logs, terminal output, or repo history. |
-| F9 | MAGMA live mode **OFF**. Worker runs `WORKER_MODE=fixtures`. Live path is built and tested with mocks only. |
+| F9 | MAGMA live mode **OFF** for polling. Worker runs `WORKER_MODE=fixtures`. Live path verified once on 2026-12-12 (login + `volcano/list` + `var`, 2 of 5 000 daily requests); that snapshot is ingested into the demo DB with its real capture time. |
 | F10 | Official data is returned verbatim. No re-interpretation, no forecast, no words *aman / diprediksi / akan terjadi*. Every hazard response carries source, real data time, stale flag. |
 
 Precedence when documents disagree: **FIXED DECISIONS > Peraturan > tech-stack > teknis >

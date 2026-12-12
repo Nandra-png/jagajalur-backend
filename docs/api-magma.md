@@ -67,5 +67,14 @@ the **original capture time** from `manifest.json`. Consequences, by design:
 
 Implemented and unit-tested against a mocked HTTP layer (`tests/test_magma.py`: 401 triggers
 exactly one re-login, a second login inside the window is refused, 403 stops polling, logs never
-contain `secret_key`). It was **not** run against the live API during development: the credential
-expires 2026-12-13 00:00 UTC and the team quota is shared. Live mode is not part of the demo.
+contain `secret_key`).
+
+Executed once against the real API on 2026-12-12 13:40 UTC: one login, `volcano/list` (HTTP 200,
+69 items) and `var` (HTTP 200, 69 reports), 2 of 5 000 daily requests used. The payload was
+ingested with its real capture time, so the demo database now holds the 12 Dec reports. That run
+exposed and fixed a real defect: the second report for a volcano inserted a new `reco_zone`
+before closing the previous one, which the `reco_zone_one_active` index rejects
+(`tests/test_ingest_repeat.py`).
+
+Continuous polling is still off: `WORKER_MODE=fixtures` and the credential expires
+2026-12-13 00:00 UTC. Live mode is not part of the demo.

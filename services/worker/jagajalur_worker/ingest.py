@@ -126,6 +126,12 @@ def ingest_var(cur, items: list, fetched_at: datetime, snap_id: int) -> dict:
         stats["laporan"] += 1
 
         parsed = reco_parse.parse(reco)
+        # Close the zone this report supersedes before opening the new one: the
+        # reco_zone_one_active index allows a single open zone per volcano.
+        cur.execute(
+            "UPDATE reco_zone SET valid_to = %s WHERE volcano_code=%s AND valid_to IS NULL",
+            (fetched_at, g["code"]),
+        )
         cur.execute(
             """INSERT INTO reco_zone(volcano_code, var_report_id, parser_version,
                                      confidence, parsed, unparsed, lahar_rain_condition,
@@ -136,11 +142,6 @@ def ingest_var(cur, items: list, fetched_at: datetime, snap_id: int) -> dict:
              parsed["lahar"]["rain_condition"], fetched_at),
         )
         zid = cur.fetchone()[0]
-        # close the previous active zone first, then open the new one
-        cur.execute(
-            "UPDATE reco_zone SET valid_to = now() WHERE volcano_code=%s AND valid_to IS NULL AND id<>%s",
-            (g["code"], zid),
-        )
         stats["zona"] += 1
 
         geom_expr = "(SELECT geom FROM volcano WHERE code=%s)"
