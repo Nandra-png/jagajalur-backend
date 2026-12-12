@@ -115,6 +115,23 @@ nobody=$("$PY" -c "import json,sys;print(json.dumps({'booking_ref':sys.argv[3],'
 code=$(curl -sS -b "$JAR" -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d "$nobody" "$API/api/gates/1/trips")
 [ "$code" = "400" ] && pass "phone without consent 400" || fail "phone without consent" "got $code"
 
+# --- 4b. GPX upload ---------------------------------------------------------
+cat > /tmp/smoke_route.gpx <<'GPX'
+<?xml version="1.0"?><gpx version="1.1" creator="smoke" xmlns="http://www.topografix.com/GPX/1/1">
+<trk><name>smoke</name><trkseg>
+<trkpt lat="-0.3810" lon="100.4740"><ele>1300</ele></trkpt>
+<trkpt lat="-0.3700" lon="100.4500"><ele>1900</ele></trkpt>
+<trkpt lat="-0.3600" lon="100.4400"><ele>2500</ele></trkpt>
+</trkseg></trk>
+<wpt lat="-0.3750" lon="100.4600"><name>Pos 1</name></wpt>
+</gpx>
+GPX
+code=$(curl -sS -b "$JAR" -o /tmp/smoke_trail.json -w '%{http_code}' \
+  -H 'content-type: application/gpx+xml' --data-binary @/tmp/smoke_route.gpx "$API/api/gates/3/trails")
+TPOIS=$(dig "int(d['trail']['pois'])" < /tmp/smoke_trail.json 2>/dev/null)
+[ "$code" = "200" ] && [ "${TPOIS:-0}" -ge 1 ] && pass "GPX uploaded: trail stored with $TPOIS POI" \
+  || fail "trails" "http $code pois ${TPOIS:-?} $(cat /tmp/smoke_trail.json)"
+
 # --- 5. card ---------------------------------------------------------------
 CODE=$(dig "d['card']['code']" < /tmp/smoke_trip.json)
 curl -sS -o /tmp/smoke_card.json -D /tmp/smoke_card.hdr "$API/api/cards/$CODE"
@@ -150,6 +167,14 @@ trip_deliveries=$("$PGBIN/psql" "$DATABASE_URL" -tAc \
 sim_alerts=$("$PGBIN/psql" "$DATABASE_URL" -tAc \
   "SELECT count(*) FROM alert a JOIN event e ON e.id=a.event_id WHERE e.simulated" | tr -d ' ')
 [ "${sim_alerts:-0}" -ge 1 ] && pass "alert rows exist for the simulated change" || fail "alerts" "got $sim_alerts"
+
+ALERT_ID=$("$PGBIN/psql" "$DATABASE_URL" -tAc "SELECT id FROM alert ORDER BY id DESC LIMIT 1" | tr -d ' ')
+for n in 1 2; do
+  eval "NC$n=$(curl -sS -b "$JAR" -o /tmp/smoke_notify_$n.json -w '%{http_code}' \
+    -H 'content-type: application/json' -d "{\"alert_id\":$ALERT_ID}" "$API/api/gates/1/notify-trips")"
+done
+[ "$NC1" = "200" ] && [ "$NC2" = "200" ] && pass "notify-trips twice: both accepted (rounds), no conflict" \
+  || fail "notify rounds" "http $NC1/$NC2 $(cat /tmp/smoke_notify_2.json)"
 
 # --- 8. acknowledgment: GET must not change anything, POST records it ------
 ACKCODE=$("$PGBIN/psql" "$DATABASE_URL" -tAc \

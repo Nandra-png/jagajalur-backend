@@ -340,9 +340,9 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
         await c.query(
           `INSERT INTO trail_poi(trail_id, name, geom, km)
            SELECT $1,$2,ST_MakePoint($3,$4)::geography,
-                  round((ST_LineLocatePoint(t.geom::geometry, ST_MakePoint($3,$4)) * t.length_m / 1000)::numeric, 2)
+                  round((ST_LineLocatePoint(t.geom::geometry, ST_SetSRID(ST_MakePoint($3,$4), 4326)) * t.length_m / 1000)::numeric, 2)
              FROM trail t WHERE t.id = $1
-           ON CONFLICT (trail_id, name) DO NOTHING`,
+             ON CONFLICT (trail_id, name) DO NOTHING`,
           [trailId, p.name, p.lon, p.lat],
         );
       }
@@ -581,8 +581,10 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
     const body = z.object({ alert_id: z.number().int().positive() }).parse(req.body);
     return withTx(db, async (c) => {
       const created = await c.query(
-        `INSERT INTO delivery(alert_id, trip_id, channel, body_rendered, ack_code)
-         SELECT $1, t.id, 'sms', $2, jt_code(10)
+        `INSERT INTO delivery(alert_id, trip_id, channel, body_rendered, ack_code, round_no)
+         SELECT $1, t.id, 'sms', $2, jt_code(10),
+                COALESCE((SELECT max(d.round_no) FROM delivery d
+                           WHERE d.alert_id = $1 AND d.trip_id = t.id), 0) + 1
            FROM v_trip_active t
           WHERE t.gate_id = $3 AND t.leader_phone_enc IS NOT NULL
          RETURNING id`,
