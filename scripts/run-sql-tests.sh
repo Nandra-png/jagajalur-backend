@@ -39,3 +39,5 @@ run_suite() {                       # $1 = sql file, $2 = reference file, $3 = l
 run_suite db/tests/JagaTitik-test.sql db/tests/JagaTitik-test-output.txt JagaTitik
 run_suite db/tests/JagaJalur-test.sql db/tests/JagaJalur-test-output.txt JagaJalur
 echo "== all SQL suites passed =="
+echo "NOTE: the last suite leaves its own test rows in the database (J1 inserts a placeholder"
+echo "      account). Run 'bash scripts/db-reset.sh --yes' before using the app or smoke.sh."

@@ -24,6 +24,15 @@ if bash scripts/run-sql-tests.sh > /tmp/check_sql.log 2>&1; then
 else
   fail "SQL suites" "$(tail -5 /tmp/check_sql.log)"
 fi
+# The suites deliberately run on a clean database and leave their own test rows behind
+# (JagaJalur-test.sql J1 inserts a placeholder account with the hash "$argon2id$UJI").
+# Restore the development/demo state so the checkout is usable right after a check run.
+step "1b. restore dev database (schema + fixtures + seed)"
+if bash scripts/db-reset.sh --yes > /tmp/check_reset.log 2>&1; then
+  pass "dev database restored: $(tail -1 /tmp/check_reset.log)"
+else
+  fail "db reset" "$(tail -5 /tmp/check_reset.log)"
+fi
 
 step "2. worker pytest (no network)"
 if ( cd services/worker && "../../$PY" -m pytest -q > /tmp/check_pytest.log 2>&1 ); then
