@@ -649,18 +649,25 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
       );
       return;
     }
-    const anyErr = err as { status?: number; message?: string; code?: string };
+    const anyErr = err as { status?: number; statusCode?: number; message?: string; code?: string };
+    const httpStatus = anyErr.status ?? anyErr.statusCode;
     if (anyErr.code === "23514" || anyErr.code === "23505" || anyErr.code === "23503") {
       reply.code(409).type("application/problem+json").send(
         toBody(problem.conflict("database rule rejected this change", { rule: anyErr.code })),
       );
       return;
     }
-    if (anyErr.status === 401) {
+    if (httpStatus === 400) {
+      reply.code(400).type("application/problem+json").send(
+        toBody(problem.badRequest(anyErr.message ?? "invalid request")),
+      );
+      return;
+    }
+    if (httpStatus === 401) {
       reply.code(401).type("application/problem+json").send(toBody(problem.unauthorized()));
       return;
     }
-    if (anyErr.status === 403) {
+    if (httpStatus === 403) {
       reply.code(403).type("application/problem+json").send(toBody(problem.forbidden()));
       return;
     }

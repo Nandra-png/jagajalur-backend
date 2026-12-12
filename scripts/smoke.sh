@@ -6,6 +6,11 @@
 #
 # Requires: API on 127.0.0.1:4000, database seeded, demo passwords in
 # ~/jagajalur-private/demo-credentials.txt (never in the repo).
+# Re-runnable: booking references carry a timestamp, so a second run does not collide.
+# It is NOT a database reset: counts accumulate across runs (assertions use >= where
+# accumulation is expected). NOTE: the login limiter is 5 attempts / 15 min per IP and
+# lives in the API process — after two runs inside 15 minutes, restart the API (the
+# limiter resets) instead of weakening the limit.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,6 +19,8 @@ JAR="$(mktemp)"; trap 'rm -f "$JAR"' EXIT
 CRED="$HOME/jagajalur-private/demo-credentials.txt"
 PY="$(command -v python3)"
 FAILS=0
+RESET=0
+for a in "$@"; do [ "$a" = "--reset" ] && RESET=1; done
 
 pass() { printf 'PASS  %s\n' "$1"; }
 fail() { printf 'FAIL  %s — %s\n' "$1" "$2"; FAILS=$((FAILS+1)); }
@@ -22,6 +29,11 @@ dig()  { "$PY" -c "import json,sys;d=json.load(sys.stdin);print($1)" 2>/dev/null
 [ -f "$CRED" ] || { echo "missing $CRED (demo passwords)"; exit 2; }
 PW=$(awk -F' : ' '/uji-gerbang@contoh.test/{print $2}' "$CRED")
 [ -n "$PW" ] || { echo "no password for uji-gerbang@contoh.test in $CRED"; exit 2; }
+
+if [ "$RESET" = "1" ]; then
+  echo "== --reset: rebuilding the database first =="
+  bash scripts/db-reset.sh --yes >/dev/null || { echo "db-reset failed"; exit 2; }
+fi
 
 # --- 1. health + login ------------------------------------------------------
 code=$(curl -sS -o /dev/null -w '%{http_code}' "$API/healthz")
@@ -39,6 +51,15 @@ code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'content-type: application/jso
 code=$(curl -sS -o /dev/null -w '%{http_code}' "$API/api/gates/1/board")
 [ "$code" = "401" ] && pass "board without session 401" || fail "board without session" "got $code"
 
+# body handling: no body must not be a 500, malformed JSON must be a 400
+code=$(curl -sS -X POST -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
+  --data-binary '' "$API/api/auth/logout")
+[ "$code" = "200" ] && pass "empty JSON body accepted (logout 200)" || fail "empty JSON body" "got $code"
+
+code=$(curl -sS -X POST -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
+  --data-binary '{not json' "$API/api/auth/login")
+[ "$code" = "400" ] && pass "malformed JSON body 400" || fail "malformed JSON body" "got $code"
+
 # --- 2. Semeru board --------------------------------------------------------
 curl -sS -b "$JAR" -o /tmp/smoke_board.json -w '' "$API/api/gates/1/board"
 GATE_NAME=$(dig "d['gate']['name']" < /tmp/smoke_board.json)
@@ -49,7 +70,13 @@ PUNYA=$(dig "str(d['rekomendasi']['punya_jarak'])" < /tmp/smoke_board.json)
 NEEDS=$(dig "str(d['perlu_diperiksa'])" < /tmp/smoke_board.json)
 [ "$RANGE" = "8.03-13.01" ] && pass "Semeru cut is km 8.03–13.01" || fail "Semeru cut" "got '$RANGE'"
 [ "$PUNYA" = "True" ] && pass "recommendation has distance" || fail "punya_jarak" "got $PUNYA"
-[ "$NEEDS" = "True" ] && pass "board needs check before a decision" || fail "needs_check" "got $NEEDS"
+if [ "$NEEDS" = "True" ]; then
+  pass "board needs check before a decision"
+elif [ "$RESET" = "0" ] && [ "$NEEDS" = "False" ]; then
+  pass "board already decided today (re-run on the same database; use --reset for a strict run)"
+else
+  fail "needs_check" "got $NEEDS"
+fi
 
 code=$(curl -sS -o /dev/null -w '%{http_code}' -b "$JAR" "$API/api/gates/2/board")
 agung=$("$PY" -c "import json;d=json.load(open('/tmp/smoke_board.json'));print('ok')")
@@ -79,12 +106,13 @@ NEEDS2=$(dig "str(d['perlu_diperiksa'])" < /tmp/smoke_board2.json)
 # --- 4. trip with consent ---------------------------------------------------
 START=$(date +%Y-%m-%d)
 END=$(date -v+1d +%Y-%m-%d 2>/dev/null || date -d '+1 day' +%Y-%m-%d)
-trip=$("$PY" -c "import json,sys;print(json.dumps({'booking_ref':'UJI-SMOKE-1','group_size':4,'start_date':sys.argv[1],'end_date':sys.argv[2],'leader_phone':'081234567890','consent':True}))" "$START" "$END")
+STAMP=$(date +%H%M%S)
+trip=$("$PY" -c "import json,sys;print(json.dumps({'booking_ref':sys.argv[3],'group_size':4,'start_date':sys.argv[1],'end_date':sys.argv[2],'leader_phone':'081234567890','consent':True}))" "$START" "$END" "UJI-SMOKE-$STAMP")
 code=$(curl -sS -b "$JAR" -o /tmp/smoke_trip.json -w '%{http_code}' \
   -H 'content-type: application/json' -d "$trip" "$API/api/gates/1/trips")
 [ "$code" = "200" ] && pass "trip registered with consent" || fail "trip" "got $code $(cat /tmp/smoke_trip.json)"
 
-nobody=$("$PY" -c "import json,sys;print(json.dumps({'booking_ref':'UJI-SMOKE-2','group_size':2,'start_date':sys.argv[1],'end_date':sys.argv[2],'leader_phone':'081234567891','consent':False}))" "$START" "$END")
+nobody=$("$PY" -c "import json,sys;print(json.dumps({'booking_ref':sys.argv[3],'group_size':2,'start_date':sys.argv[1],'end_date':sys.argv[2],'leader_phone':'081234567891','consent':False}))" "$START" "$END" "UJI-NOCONSENT-$STAMP")
 code=$(curl -sS -b "$JAR" -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d "$nobody" "$API/api/gates/1/trips")
 [ "$code" = "400" ] && pass "phone without consent 400" || fail "phone without consent" "got $code"
 

@@ -20,6 +20,22 @@ for (const type of ["application/gpx+xml", "application/xml", "text/xml", "text/
   });
 }
 
+// JSON is parsed here so an empty body is accepted as {} — endpoints such as
+// /api/ack/:code and /api/auth/logout take no body, and a client that still sends
+// `Content-Type: application/json` must not get a 500. Malformed JSON stays a 400.
+app.addContentTypeParser("application/json", { parseAs: "string" }, (_req, body, done) => {
+  const raw = typeof body === "string" ? body.trim() : "";
+  if (raw === "") {
+    done(null, {});
+    return;
+  }
+  try {
+    done(null, JSON.parse(raw));
+  } catch {
+    done(Object.assign(new Error("request body is not valid JSON"), { statusCode: 400 }));
+  }
+});
+
 // Security headers owned by the API (page CSP is the frontend's job).
 app.addHook("onSend", async (_req, reply) => {
   reply.header("x-content-type-options", "nosniff");
