@@ -1,0 +1,291 @@
+INSERT 0 1
+INSERT 0 1
+CREATE TABLE
+INSERT 0 8
+INSERT 0 8
+== 2. Bagian zona sungai dari teks rekomendasi (SMR, MER) ==
+ volcano_code | bagian_sungai 
+--------------+---------------
+ MER          |             1
+ SMR          |             1
+
+ volcano_code |      kind      |                    label                    |  km   | buffer_m | ukuran  
+--------------+----------------+---------------------------------------------+-------+----------+---------
+ MER          | radius         | radius 3 km                                 |  3.00 |          |   28.11
+ MER          | sungai_disebut | Gendol sejauh 5 km (lebar tidak ditetapkan) |  5.00 |          | 4992.72
+ SMR          | radius         | radius 5 km                                 |  5.00 |          |   78.01
+ SMR          | sektor         | sektor tenggara 13 km                       | 13.00 |          |   66.35
+ SMR          | koridor_sungai | 500 m dari tepi Besuk Kobokan hingga 17 km  | 17.00 |      500 |   17.70
+
+ volcano_code |                                                                                                  unparsed                                                                                                   
+--------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ MER          | {"sungai tidak ditemukan di peta: boyong","sungai tidak ditemukan di peta: bedog","sungai tidak ditemukan di peta: krasak","sungai tidak ditemukan di peta: bebeng","sungai tidak ditemukan di peta: woro"}
+
+== 3. Validasi koordinat gerakan tanah terhadap wilayah bernama ==
+ diproses 
+----------
+       15
+
+   kecamatan   |    lat    |    lon     |  coord_status   | kec_code | desa_code 
+---------------+-----------+------------+-----------------+----------+-----------
+ GUNUNG TALANG |  -0.95234 |  100.62085 | ok              | UJI-C2   | 
+ GUNUNG TALANG | -0.948803 | 100.619822 | ok              | UJI-C2   | 
+ BATAHAN       |  0.347016 |  99.196242 | ok              | UJI-C1   | UJI-D1
+ GUNUNG TALANG |  0.954778 | 100.621608 | di_luar_wilayah | UJI-C2   | 
+
+   coord_status    | count 
+-------------------+-------
+ ok                |    12
+ di_luar_indonesia |     2
+ di_luar_wilayah   |     1
+
+== 4. Titik uji ==
+INSERT 0 1
+INSERT 0 2
+INSERT 0 1
+INSERT 0 4
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+UPDATE 0
+ id |     kind     |                  label                  
+----+--------------+-----------------------------------------
+  1 | rumah        | P8 SMR 40 km utara
+  2 | rumah        | P4 SMR 10 km barat daya
+  3 | rumah        | P2 SMR 10 km tenggara
+  4 | rumah        | P1 SMR 3 km barat
+  5 | rumah        | P3 SMR 15 km tepi Besuk Kobokan (300 m)
+  6 | rumah        | P5 MER 4 km dekat Gendol (200 m)
+  7 | wilayah_desa | P6 wilayah desa Batahan III
+  8 | rumah        | P7 rumah di desa Boru
+
+== 5. Keterkaitan titik dengan kejadian ==
+                          id                          | n 
+------------------------------------------------------+---
+ volcano_level:LWK:2:2026-12-09                       | 2
+ volcano_level:MER:3:2026-12-10                       | 2
+ volcano_level:SMR:3:2026-12-10                       | 7
+ gm_report_new:65e862d6-9f63-4bca-9e76-f2088a01c3dc:1 | 2
+
+                  label                  |       relation       | distance_km |                 bagian_zona                 |               subject                
+-----------------------------------------+----------------------+-------------+---------------------------------------------+--------------------------------------
+ P4 SMR 10 km barat daya                 | radius_pantau        |       10.00 |                                             | SMR
+ P2 SMR 10 km tenggara                   | dalam_zona           |       10.00 | sektor tenggara 13 km                       | SMR
+ P2 SMR 10 km tenggara                   | radius_pantau        |       10.00 |                                             | SMR
+ P1 SMR 3 km barat                       | dalam_zona           |        3.00 | radius 5 km                                 | SMR
+ P1 SMR 3 km barat                       | radius_pantau        |        3.00 |                                             | SMR
+ P3 SMR 15 km tepi Besuk Kobokan (300 m) | koridor_sungai       |       15.00 | 500 m dari tepi Besuk Kobokan hingga 17 km  | SMR
+ P3 SMR 15 km tepi Besuk Kobokan (300 m) | radius_pantau        |       15.00 |                                             | SMR
+ P5 MER 4 km dekat Gendol (200 m)        | dekat_sungai_disebut |        4.00 | Gendol sejauh 5 km (lebar tidak ditetapkan) | MER
+ P5 MER 4 km dekat Gendol (200 m)        | radius_pantau        |        4.00 |                                             | MER
+ P6 wilayah desa Batahan III             | wilayah_kejadian     |        0.00 |                                             | 65e862d6-9f63-4bca-9e76-f2088a01c3dc
+ P6 wilayah desa Batahan III             | dekat_kejadian       |        0.00 |                                             | 65e862d6-9f63-4bca-9e76-f2088a01c3dc
+ P7 rumah di desa Boru                   | wilayah_disebut      |        7.29 |                                             | LWK
+ P7 rumah di desa Boru                   | radius_pantau        |        7.29 |                                             | LWK
+
+-- titik tanpa keterkaitan
+       label        
+--------------------
+ P8 SMR 40 km utara
+
+== 6. Kartu Titik (P2) ==
+                                                                                              kartu                                                                                               
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ {                                                                                                                                                                                               +
+     "titik": "P2 SMR 10 km tenggara",                                                                                                                                                           +
+     "atribusi": "Sumber: MAGMA Indonesia, PVMBG. Bukan kanal peringatan resmi.",                                                                                                                +
+     "rekomendasi_resmi": [                                                                                                                                                                      +
+         {                                                                                                                                                                                       +
+             "gunung": "BRO",                                                                                                                                                                    +
+             "laporan": "202612092400",                                                                                                                                                          +
+             "tanggal": "2026-12-09",                                                                                                                                                            +
+             "teks_asli": "1. Masyarakat di sekitar G. Bromo dan pengunjung/wisatawan/ pendaki tidak memasuki kawasan dalam radius 1 km dari kawah aktif G. Bromo.\n2. Masyarakat di sekitar...",+
+             "titik_di_dalam": null,                                                                                                                                                             +
+             "keyakinan_parser": 1                                                                                                                                                               +
+         },                                                                                                                                                                                      +
+         {                                                                                                                                                                                       +
+             "gunung": "SMR",                                                                                                                                                                    +
+             "laporan": "202612101200",                                                                                                                                                          +
+             "tanggal": "2026-12-10",                                                                                                                                                            +
+             "teks_asli": "Rekomendasi\n1. Tidak melakukan aktivitas apapun di sektor tenggara di sepanjang Besuk Kobokan, sejauh 13 km dari puncak (pusat erupsi). Di luar jarak tersebut, ...",+
+             "titik_di_dalam": [                                                                                                                                                                 +
+                 {                                                                                                                                                                               +
+                     "bagian": "sektor tenggara 13 km",                                                                                                                                          +
+                     "kutipan": "sektor tenggara di sepanjang besuk kobokan, sejauh 13 km"                                                                                                       +
+                 }                                                                                                                                                                               +
+             ],                                                                                                                                                                                  +
+             "keyakinan_parser": 1                                                                                                                                                               +
+         }                                                                                                                                                                                       +
+     ],                                                                                                                                                                                          +
+     "gunung_api_dalam_radius_pantau": [                                                                                                                                                         +
+         {                                                                                                                                                                                       +
+             "code": "BRO",                                                                                                                                                                      +
+             "name": "Bromo",                                                                                                                                                                    +
+             "level": 2,                                                                                                                                                                         +
+             "is_stale": true,                                                                                                                                                                   +
+             "jarak_km": 25.7,                                                                                                                                                                   +
+             "fetched_at": "2026-12-10T14:59:03+00:00"                                                                                                                                           +
+         },                                                                                                                                                                                      +
+         {                                                                                                                                                                                       +
+             "code": "SMR",                                                                                                                                                                      +
+             "name": "Semeru",                                                                                                                                                                   +
+             "level": 3,                                                                                                                                                                         +
+             "is_stale": true,                                                                                                                                                                   +
+             "jarak_km": 10.0,                                                                                                                                                                   +
+             "fetched_at": "2026-12-10T14:59:03+00:00"                                                                                                                                           +
+         }                                                                                                                                                                                       +
+     ]                                                                                                                                                                                           +
+ }
+
+== 7. Pengingat lahar bersyarat (hujan pada VAR + lahar pada rekomendasi) ==
+ volcano_code | noticenumber |            lahar_rain_condition             |                              klimatologi                               
+--------------+--------------+---------------------------------------------+------------------------------------------------------------------------
+ AGU          | 202612092400 |                                             | Cuaca berawan hingga hujan, angin lemah hingga sedang ke arah barat da
+ GML          | 202612092400 | pada musim hujan                            | Cuaca cerah hingga hujan, angin lemah hingga sedang ke arah utara dan 
+ KAR          | 202612092400 |                                             | Cuaca cerah hingga hujan, angin lemah ke arah barat daya dan barat. Su
+ KLD          | 202612092400 |                                             | Cuaca cerah hingga hujan, angin lemah hingga sedang ke arah timur laut
+ LOK          | 202612092400 | terutama pada musim hujan                   | Cuaca cerah hingga hujan, angin lemah hingga sedang ke arah timur. Suh
+ LWK          | 202612092400 | jika terjadi hujan dengan intensitas tinggi | Cuaca cerah hingga hujan, angin lemah hingga sedang ke arah timur laut
+ MAR          | 202612092400 | terutama di saat musim hujan                | Cuaca cerah hingga hujan, angin lemah ke arah barat daya dan barat. Su
+ MER          | 202612101200 | terutama saat terjadi hujan                 | Cuaca mendung hingga hujan, angin tenang ke arah barat. Suhu udara sek
+ SIN          | 202612092400 |                                             | Cuaca cerah hingga hujan, angin lemah hingga sedang ke arah timur, ten
+ SOP          | 202612092400 | terutama ketika musim hujan                 | Cuaca mendung hingga hujan, angin lemah hingga sedang ke arah selatan 
+
+== 8. Status gunung: kejadian simulasi tidak boleh mengubah tampilan ==
+INSERT 0 1
+ code | level 
+------+-------
+ AGU  |     1
+
+ hit_simulasi 
+--------------
+            0
+
+== 9. Uji konsistensi status tampilan vs payload sumber ==
+INSERT 0 69
+ ok | count 
+----+-------
+ t  |    69
+
+== 10. Pelacak rekomendasi (butir laporan Batahan, oleh BPBD uji) ==
+INSERT 0 12
+UPDATE 1
+UPDATE 1
+ status  | count 
+---------+-------
+ belum   |    11
+ selesai |     1
+
+ followup_id | status_from | status_to |              note              
+-------------+-------------+-----------+--------------------------------
+           1 |             | belum     | 
+           1 | belum       | sedang    | Koordinasi dengan Disperkimtan
+           1 | sedang      | selesai   | Saluran drainase dibuat
+
+-- tidak_bisa tanpa alasan harus ditolak
+psql:/home/claude/jt/out/JagaTitik-test.sql:119: NOTICE:  OK ditolak: new row for relation "reco_followup" violates check constraint "reco_followup_check"
+DO
+== 11. Lapor Tanda ==
+INSERT 0 1
+ ada_public_id |  kind   | status | desa_code | assigned_org_id 
+---------------+---------+--------+-----------+-----------------
+ t             | retakan | baru   | UJI-D1    |               1
+
+psql:/home/claude/jt/out/JagaTitik-test.sql:130: NOTICE:  OK ditolak: status ditinjau tanpa penanggung jawab
+DO
+== 12. Batasan pengiriman ==
+INSERT 0 1
+psql:/home/claude/jt/out/JagaTitik-test.sql:138: NOTICE:  OK ditolak: pengiriman tanpa tujuan
+DO
+psql:/home/claude/jt/out/JagaTitik-test.sql:143: NOTICE:  OK ditolak: acked tanpa sent_at
+DO
+== 13. Antrean tinjau ops ==
+     jenis     |              subjek              |                                 alasan                                  
+---------------+----------------------------------+-------------------------------------------------------------------------
+ gerakan_tanah | AGRABINTA, KABUPATEN CIANJUR     | nama wilayah tidak cocok
+ gerakan_tanah | BUNGBULANG, KABUPATEN GARUT      | nama wilayah tidak cocok
+ gerakan_tanah | GUNUNG TALANG, KABUPATEN SOLOK   | koordinat di_luar_wilayah
+ gerakan_tanah | KUBUNG, KABUPATEN SOLOK          | nama wilayah tidak cocok
+ gerakan_tanah | MEURAH DUA, KABUPATEN PIDIE JAYA | nama wilayah tidak cocok
+ gerakan_tanah | MEURAH DUA, KABUPATEN PIDIE JAYA | nama wilayah tidak cocok
+ gerakan_tanah | MEUREUDU, KABUPATEN PIDIE JAYA   | nama wilayah tidak cocok
+ gerakan_tanah | PAKENJENG, KABUPATEN GARUT       | nama wilayah tidak cocok
+ gerakan_tanah | SALAWU, KABUPATEN TASIKMALAYA    | nama wilayah tidak cocok
+ gerakan_tanah | SERBA JADI, KABUPATEN ACEH TIMUR | nama wilayah tidak cocok
+ gerakan_tanah | SINGAJAYA, KABUPATEN GARUT       | nama wilayah tidak cocok
+ gerakan_tanah | SUKANAGARA, KABUPATEN CIANJUR    | nama wilayah tidak cocok
+ zona          | KRA                              | erbolehkan memasuki dan melakukan kegiatan di dalam wilayah radius 1 km
+
+== 14. Transisi status pengiriman dan Lapor Tanda ==
+INSERT 0 1
+INSERT 0 1
+UPDATE 1
+UPDATE 1
+UPDATE 1
+UPDATE 1
+ status | terkirim | dikonfirmasi 
+--------+----------+--------------
+ acked  | t        | t
+
+psql:/home/claude/jt/out/JagaTitik-test.sql:161: NOTICE:  OK ditolak: transisi acked -> queued tidak sah pada delivery
+DO
+UPDATE 1
+UPDATE 1
+psql:/home/claude/jt/out/JagaTitik-test.sql:167: NOTICE:  OK ditolak: transisi diteruskan -> baru tidak sah pada sign_report
+DO
+   status   | assigned_org_id 
+------------+-----------------
+ diteruskan |               2
+
+== 15. VAR baru dengan rekomendasi berbeda: zona berganti versi, titik yang baru masuk zona terdeteksi ==
+INSERT 0 1
+INSERT 0 1
+UPDATE 1
+INSERT 0 1
+INSERT 0 1
+ zona_aktif_smr 
+----------------
+              1
+
+INSERT 0 1
+ n 
+---
+ 7
+
+          label          |      hasil      
+-------------------------+-----------------
+ P4 SMR 10 km barat daya | baru masuk zona
+
+== 16. Luas sektor geodesik dibanding rumus lingkaran (km2) ==
+ s90_2km | rumus | s45_13km | rumus2 | s360_2km | rumus3 
+---------+-------+----------+--------+----------+--------
+   3.141 | 3.142 |    66.35 |  66.37 |   12.564 | 12.566
+
+== 17. Kueri aplikasi: Kartu Titik (titik P2) dan pencari eskalasi ==
+PREPARE
+ code | level | jarak_km | noticenumber | confidence |                      titik_di_dalam                       
+------+-------+----------+--------------+------------+-----------------------------------------------------------
+ SMR  |     3 |     10.0 | 209912312400 |          1 | [{"bagian" : "radius 12 km", "kutipan" : "radius 12 km"}]
+ BRO  |     2 |     25.7 | 202612092400 |          1 | 
+
+UPDATE 1
+BEGIN
+INSERT 0 1
+UPDATE 1
+UPDATE 1
+ body_rendered | round_no 
+---------------+----------
+ UJI2          |        2
+
+ROLLBACK
+== 18. Warga menghapus data: data milik warga terhapus berantai, laporan tanda tetap tanpa identitas ==
+ titik_warga | kanal | kiriman_warga | relasi_warga 
+-------------+-------+---------------+--------------
+           7 |     1 |             1 |           18
+
+DELETE 1
+ titik_warga | kanal | kiriman_warga | titik_lembaga_tetap | laporan_tanpa_identitas 
+-------------+-------+---------------+---------------------+-------------------------
+           0 |     0 |             0 |                   1 |                       1
+

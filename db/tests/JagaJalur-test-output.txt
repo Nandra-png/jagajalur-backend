@@ -1,0 +1,121 @@
+== J1. Data uji gerbang (sintetis, bukan data resmi TNBTS) ==
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+INSERT 0 2
+        name         | panjang_km 
+---------------------+------------
+ Jalur uji ke puncak |      13.01
+
+     name     |  km   
+--------------+-------
+ Ranu Kumbolo |  6.59
+ Puncak       | 13.01
+
+ ranu_kumbolo_ke_puncak_km 
+---------------------------
+                      6.42
+
+== J2. Potongan jalur di dalam zona aktif Semeru (VAR 202612101200) ==
+  kind  |    label    | noticenumber | from_km | to_km | length_km 
+--------+-------------+--------------+---------+-------+-----------
+ radius | radius 5 km | 202612101200 |    8.03 | 13.01 |      4.98
+
+== J3. Papan Gerbang sebelum diperiksa ==
+       name        | level | needs_check 
+-------------------+-------+-------------
+ Gerbang uji utara |     3 | t
+
+== J4. Keputusan pengelola: buka sampai Ranu Kumbolo ==
+INSERT 0 1
+       name        |  decision   | needs_check 
+-------------------+-------------+-------------
+ Gerbang uji utara | buka_sampai | f
+
+psql:jalur_test.sql:36: NOTICE:  OK ditolak: buka_sampai tanpa titik batas
+DO
+== J5. Rombongan dan Kartu Rombongan ==
+INSERT 0 2
+UPDATE 1
+INSERT 0 1
+ booking_ref |  status   | group_size | ada_kontak 
+-------------+-----------+------------+------------
+ UJI-001     | naik      |          4 | t
+ UJI-002     | terdaftar |          6 | f
+
+psql:jalur_test.sql:50: NOTICE:  OK ditolak: nomor ketua tanpa persetujuan
+DO
+== J6. Rekomendasi berubah: keputusan lama tidak berlaku lagi ==
+INSERT 0 1
+INSERT 0 1
+UPDATE 1
+INSERT 0 1
+INSERT 0 1
+       name        | needs_check 
+-------------------+-------------
+ Gerbang uji utara | t
+
+  kind  |    label    | from_km | to_km 
+--------+-------------+---------+-------
+ radius | radius 8 km |    4.91 | 13.01
+
+ titik_batas_keputusan_lama | kini_di_dalam_zona 
+----------------------------+--------------------
+ Ranu Kumbolo               | t
+
+-- rombongan yang harus dikabari
+ booking_ref |  status   | bisa_sms 
+-------------+-----------+----------
+ UJI-001     | naik      | t
+ UJI-002     | terdaftar | f
+
+== J7. Kabar ke ketua rombongan memakai tabel delivery yang sama ==
+INSERT 0 1
+INSERT 0 1
+INSERT 0 1
+ booking_ref | channel | round_no | status 
+-------------+---------+----------+--------
+ UJI-001     | sms     |        1 | queued
+
+psql:jalur_test.sql:83: NOTICE:  OK ditolak: kiriman ganda ke rombongan yang sama pada putaran yang sama
+DO
+psql:jalur_test.sql:88: NOTICE:  OK ditolak: satu kiriman dengan dua tujuan
+DO
+psql:jalur_test.sql:92: NOTICE:  OK ditolak: konfirmasi tanpa kirim (23514)
+DO
+== J8. Status berubah tanpa rekomendasi baru: keputusan juga gugur ==
+BEGIN
+INSERT 0 1
+       name        | level | decision | sebelum_status_berubah 
+-------------------+-------+----------+------------------------
+ Gerbang uji utara |     3 | tutup    | f
+
+INSERT 0 1
+       name        | level | decision | sesudah_status_berubah 
+-------------------+-------+----------+------------------------
+ Gerbang uji utara |     4 | tutup    | t
+
+ROLLBACK
+== J9. Gunung lain dengan rekomendasi tanpa jarak (Agung, arsip asli) ==
+BEGIN
+INSERT 0 1
+INSERT 0 1
+       name        | panjang_km | bagian_zona_tergambar | potongan_jalur 
+-------------------+------------+-----------------------+----------------
+ Gerbang uji Agung |       5.00 |                     0 |              0
+
+       name        | level | needs_check 
+-------------------+-------+-------------
+ Gerbang uji Agung |     1 | t
+
+ROLLBACK
+== J10. Gunung lain dengan rekomendasi berjarak (Marapi, arsip asli) ==
+BEGIN
+INSERT 0 1
+INSERT 0 1
+  kind  |    label    | noticenumber | from_km | to_km 
+--------+-------------+--------------+---------+-------
+ radius | radius 3 km | 202612092400 |    3.00 |  6.00
+
+ROLLBACK
