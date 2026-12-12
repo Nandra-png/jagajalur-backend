@@ -1,0 +1,62 @@
+import Fastify from "fastify";
+import { createPool } from "./db.js";
+import { loadEnv } from "./env.js";
+import { RateLimiter } from "./rateLimit.js";
+import { registerRoutes } from "./routes.js";
+
+const env = loadEnv();
+const db = createPool(env.databaseUrl);
+
+const app = Fastify({
+  logger: { level: env.logLevel },
+  trustProxy: false,
+  bodyLimit: 1024 * 1024 + 4096,     // GPX max 1 MB plus envelope
+});
+
+// GPX arrives as XML; keep it as a string so the parser can reject DOCTYPE first.
+for (const type of ["application/gpx+xml", "application/xml", "text/xml", "text/plain"]) {
+  app.addContentTypeParser(type, { parseAs: "string" }, (_req, body, done) => {
+    done(null, body);
+  });
+}
+
+// Security headers owned by the API (page CSP is the frontend's job).
+app.addHook("onSend", async (_req, reply) => {
+  reply.header("x-content-type-options", "nosniff");
+  reply.header("referrer-policy", "same-origin");
+  reply.header("x-frame-options", "DENY");
+  reply.header("permissions-policy", "geolocation=(), microphone=(), camera=()");
+});
+
+// CORS is OFF unless ALLOWED_ORIGINS lists explicit origins (never "*").
+if (env.allowedOrigins.length > 0) {
+  app.addHook("onRequest", async (req, reply) => {
+    const origin = req.headers.origin;
+    if (!origin) return;
+    if (!env.allowedOrigins.includes(origin)) return;
+    reply.header("access-control-allow-origin", origin);
+    reply.header("vary", "origin");
+    reply.header("access-control-allow-credentials", "true");
+    reply.header("access-control-allow-headers", "content-type");
+    reply.header("access-control-allow-methods", "GET,POST,OPTIONS");
+    if (req.method === "OPTIONS") {
+      reply.code(204).send();
+    }
+  });
+}
+
+await registerRoutes(app, { db, env, limiter: new RateLimiter() });
+
+app.get("/healthz", async () => ({ ok: true, mode: process.env.WORKER_MODE ?? "fixtures" }));
+
+const close = async (signal: string): Promise<void> => {
+  app.log.info({ signal }, "shutting down");
+  await app.close();
+  await db.end();
+  process.exit(0);
+};
+process.on("SIGINT", () => void close("SIGINT"));
+process.on("SIGTERM", () => void close("SIGTERM"));
+
+await app.listen({ host: env.host, port: env.port });
+app.log.info({ host: env.host, port: env.port }, "jagajalur api listening");
