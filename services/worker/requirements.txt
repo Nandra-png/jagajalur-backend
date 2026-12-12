@@ -1,0 +1,3 @@
+# Runtime dependencies of the worker (versions verified on 2026-12-12).
+httpx==0.29.0
+psycopg[binary]==3.3.10

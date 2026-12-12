@@ -6,13 +6,23 @@ The API is ready; the screens are yours. This is what you need, and what you mus
 
 ```bash
 brew services start postgresql@18
+python3.12 -m venv .venv && .venv/bin/pip install -r services/worker/requirements-dev.txt
+(cd services/api && npm ci)
 bash scripts/gen-env.sh            # first time only
+bash scripts/db-setup.sh           # first time only: role + database + postgis
 bash scripts/db-reset.sh --yes     # schema + fixtures + seed
 bash scripts/dev-backend.sh        # worker (fixtures) + api on 127.0.0.1:4000
 ```
 
 Demo login: `uji-gerbang@contoh.test` — password from `~/jagajalur-private/demo-credentials.txt`
-(never commit it; never put it in the frontend).
+(never commit it; never put it in the frontend). That file exists only on the machine where the
+seed was made: ask for the password through a private channel, or generate your own hash with
+`node services/api/scripts/hash-password.mjs` and put it in your local database
+(`UPDATE org_user SET pw_hash = '…' WHERE email = 'uji-gerbang@contoh.test'`).
+
+Login is limited to 5 **failed** attempts per 15 minutes per client. Behind the Next.js proxy the
+API takes the client address from `X-Forwarded-For`; if your proxy does not send it, every user
+shares one address for this limit.
 
 ## 2. Integrate through a proxy (recommended)
 
@@ -111,9 +121,10 @@ team has reported this privately to the committee. Prefer not embedding them in 
 
 ## 9. What the backend does NOT do yet
 
-1. No continuous live MAGMA polling in the demo: `WORKER_MODE=fixtures`. Live mode was verified
-   once on 12 Dec (login, `volcano/list`, `var`) and that snapshot is what the demo database now
-   holds; the rest of the code is mock-tested.
+1. No continuous live MAGMA polling in the demo: `WORKER_MODE=fixtures`. `db-reset.sh` loads only
+   the archive of 10 Dec 2026 (`fixtures/magma`), so after a reset every status is shown as stale
+   with that date. A one-off live check was done on 12 Dec on one laptop; that snapshot is not in
+   the repository. The live code path is mock-tested.
 2. No real SMS or push: deliveries are marked `provider_msg_id = 'simulated'` when no gateway is
    configured. The UI should say "terkirim (simulasi)".
 3. No `/api/impact` chart beyond raw counters (P1).

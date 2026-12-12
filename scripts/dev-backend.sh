@@ -18,6 +18,12 @@ PY="./.venv/bin/python"
 
 WORKER_MODE="${WORKER_MODE:-fixtures}"
 export WORKER_MODE
+# The worker runs from services/worker, so a relative FIXTURES_DIR from .env
+# (fixtures/magma) would point to services/worker/fixtures/magma, which does not exist,
+# and the scheduler would exit at once. Resolve it against the repo root.
+FIXTURES_DIR="${FIXTURES_DIR:-fixtures/magma}"
+case "$FIXTURES_DIR" in /*) ;; *) FIXTURES_DIR="$PWD/$FIXTURES_DIR" ;; esac
+export FIXTURES_DIR
 
 pids=()
 cleanup() {

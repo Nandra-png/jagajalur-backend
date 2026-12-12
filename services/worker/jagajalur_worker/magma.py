@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -19,6 +20,11 @@ import httpx
 from .config import Config
 
 log = logging.getLogger("jagajalur.magma")
+
+# One lock per process. The scheduler polls five routes from worker threads; without
+# this lock, five threads that find no token at start-up would all log in at once
+# (five logins in a second, against the rule of one login per hour).
+_LOGIN_LOCK = threading.Lock()
 
 ROUTES = {
     "volcano_list": "/api/v2/volcano/list",
@@ -122,9 +128,18 @@ class MagmaClient:
 
     # ------------------------------------------------------------------- token
     def login(self, now: datetime | None = None, force: bool = False) -> str:
+        """Log in once. `force` is for tests only: production code never bypasses the
+        61-minute gate, including after a 401."""
         now = now or datetime.now(timezone.utc)
         with self._cur() as cur:
             if not force:
+                # failed attempts also count (the archive README allows at most 10 failed
+                # logins per hour); stop well before that
+                cur.execute("""SELECT count(*) FROM magma_login
+                                WHERE NOT success AND attempted_at > now() - interval '60 minutes'""")
+                failed = int(cur.fetchone()[0])
+                if failed >= 5:
+                    raise LoginTooSoon(f"{failed} failed login attempts in the last hour")
                 last = self._last_login(cur)
                 if last is not None:
                     gap = now - last
@@ -175,11 +190,19 @@ class MagmaClient:
             log.warning("login: failed (%s)", resp.status_code)
             raise RuntimeError(f"login rejected with HTTP {resp.status_code}")
 
-    def _token(self) -> str:
+    def _stored_token(self) -> str | None:
         with self._cur() as cur:
             cur.execute("SELECT token FROM magma_token WHERE id AND valid")
             row = cur.fetchone()
-        return row[0] if row else self.login()
+        return row[0] if row else None
+
+    def _token(self) -> str:
+        tok = self._stored_token()
+        if tok:
+            return tok
+        with _LOGIN_LOCK:                       # only one thread may log in
+            tok = self._stored_token()           # another thread may have just done it
+            return tok or self.login()
 
     # -------------------------------------------------------------------- call
     def get(self, route_key: str, backoff: tuple[int, ...] = (1, 4, 16)) -> Response:
@@ -215,14 +238,20 @@ class MagmaClient:
                             (path, resp.status_code))
 
             if resp.status_code == 401:
+                # 401 is the only signal to re-login, but the one-login-per-hour rule
+                # still applies: inside 61 minutes this raises LoginTooSoon and the
+                # route waits for its next turn instead of logging in again.
                 with self._cur() as cur:
-                    cur.execute("UPDATE magma_token SET valid = false WHERE id")
-                self.login(force=True)          # 401 is the only signal to re-login
+                    cur.execute("UPDATE magma_token SET valid = false WHERE id AND token = %s",
+                                (token,))
                 continue
             if resp.status_code == 403:
                 raise CredentialDisabled(f"403 on {path}: stop polling")
             if resp.status_code == 429:
-                wait = int(resp.headers.get("retry-after", "60"))
+                try:
+                    wait = int(resp.headers.get("retry-after", "60"))
+                except ValueError:                  # HTTP-date form or garbage
+                    wait = 60
                 log.warning("call %s: 429, sleeping %ss", path, wait)
                 time.sleep(min(wait, 300))
                 continue

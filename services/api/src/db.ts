@@ -9,8 +9,9 @@ export function createPool(databaseUrl: string): pg.Pool {
     connectionString: databaseUrl,
     max: 8,
     idleTimeoutMillis: 30_000,
-    // keep timestamptz rendering stable and UTC everywhere
-    options: "-c timezone=UTC",
+    // Same day boundary as the worker: the database default (set by db-reset.sh from
+    // APP_TIMEZONE, default Asia/Jakarta). Timestamps still reach JSON as UTC ISO strings,
+    // because pg turns timestamptz into Date objects.
   });
   // An idle client whose backend was dropped emits 'error'. Without a listener Node
   // treats that as unhandled and exits, so keep the process alive and log it.

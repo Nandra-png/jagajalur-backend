@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PGBIN="${PGBIN:-/opt/homebrew/opt/postgresql@16/bin}"
+PGBIN="${PGBIN:-/opt/homebrew/opt/postgresql@18/bin}"
 [ -x "$PGBIN/psql" ] || { echo "psql not found at $PGBIN"; exit 1; }
 [ -f .env ] || { echo ".env missing: run: bash scripts/gen-env.sh"; exit 1; }
 
@@ -33,6 +33,9 @@ if ! "$PGBIN/psql" -q -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname=
 else
   echo "database jagajalur already exists"
 fi
+
+APP_TZ="${APP_TIMEZONE:-Asia/Jakarta}"
+"$PGBIN/psql" -q -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE jagajalur SET timezone TO '$APP_TZ';"
 
 echo "== postgis extension (as superuser; the app role cannot create extensions) =="
 "$PGBIN/psql" -d jagajalur -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS postgis;"

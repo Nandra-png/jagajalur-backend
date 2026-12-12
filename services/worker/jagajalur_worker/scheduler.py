@@ -19,9 +19,6 @@ from .magma import CredentialDisabled, FixturesClient, MagmaClient, silence_http
 
 log = logging.getLogger("jagajalur.scheduler")
 
-LEVEL_TEXT = "Level {level}"
-
-
 def _hash(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
@@ -73,19 +70,33 @@ class Scheduler:
                 snap = ingest.snapshot(cur, route, fetched, resp.status_code, resp.content)
                 data = resp.json()
                 if route_key == "volcano_list":
-                    ingest.ingest_volcano_list(cur, data, fetched, snap)
+                    # detect BEFORE ingest: ingest writes the incoming level as the latest
+                    # volcano_level event, after which there is nothing left to compare
                     created = events.detect_level_changes(cur, data, fetched, snap)
+                    ingest.ingest_volcano_list(cur, data, fetched, snap)
                     mismatch = consistency.check_levels(cur, data, snap)
+                    held = {m["volcano"] for m in mismatch}
                     if mismatch:
-                        log.warning("consistency mismatch: %s", mismatch)
+                        log.warning("consistency mismatch, notifications held: %s", mismatch)
                     for eid in created:
-                        alerts.build_alerts(cur, eid, level_rose=True,
-                                            text=f"Status gunung berubah ({eid}).")
+                        cur.execute("SELECT volcano_code, level_from, level_to FROM event WHERE id=%s",
+                                    (eid,))
+                        code, lv_from, lv_to = cur.fetchone()
+                        if code in held:
+                            continue
+                        rose = lv_from is not None and lv_to is not None and lv_to > lv_from
+                        alerts.build_alerts(cur, eid, level_rose=rose,
+                                            text=("Status gunung naik." if rose
+                                                  else "Status gunung berubah."))
                     out.update(changed=True, events=created, mismatches=len(mismatch))
                 elif route_key == "var":
+                    pending = events.pending_reco_changes(cur, data)    # before ingest
                     ingest.ingest_var(cur, data, fetched, snap)
-                    created = events.detect_reco_changes(cur, data, fetched, snap)
+                    created = events.record_reco_changes(cur, pending, fetched, snap)
+                    held = consistency.held_volcanoes(cur)
                     for eid in created:
+                        if eid.split(":")[1] in held:
+                            continue
                         alerts.build_alerts(cur, eid, level_rose=False,
                                             text="Rekomendasi PVMBG berubah.")
                     out.update(changed=True, events=created)

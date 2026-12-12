@@ -30,12 +30,21 @@ function clientIp(req: FastifyRequest): string {
   return req.ip || "unknown";
 }
 
-function guardText(text: string, where: string): void {
+/**
+ * Our own wording must never say "aman", "diprediksi" or "akan terjadi". Official PVMBG
+ * text is NOT checked here: it is shown exactly as published (Ketentuan Teknis 8.2–8.3),
+ * and refusing it would hide the recommendation from the manager.
+ */
+function guardOwnText(text: string, where: string): void {
   if (FORBIDDEN_WORDS.test(text)) {
-    throw problem.badRequest(
-      `${where} must not contain the words "aman", "diprediksi" or "akan terjadi"`,
-    );
+    throw problem.internal(`${where}: own wording contains a forbidden word`);
   }
+}
+
+function toNum(row: Record<string, unknown>, keys: string[]): Record<string, unknown> {
+  const out = { ...row };
+  for (const k of keys) out[k] = num(row[k] as string | number | null | undefined);
+  return out;
 }
 
 export interface Deps {
@@ -55,6 +64,19 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
     return s as SessionData & { userId: number; orgId: number; role: string };
   };
 
+  /** Actions that change data are for the gate manager role only. */
+  const currentManager = async (req: FastifyRequest, reply: FastifyReply) => {
+    const s = await currentUser(req, reply);
+    if (s.role !== "pengelola") throw problem.forbidden("only a gate manager (pengelola) can do this");
+    return s;
+  };
+
+  /** A gate is visible only to its own organisation; others get 404 (no existence leak). */
+  const assertOwnGate = async (q: Pick<Db, "query">, gateId: number, orgId: number) => {
+    const { rows } = await q.query(`SELECT org_id FROM gate WHERE id = $1`, [gateId]);
+    if (!rows[0] || Number(rows[0].org_id) !== orgId) throw problem.notFound("gate not found");
+  };
+
   // ---------------------------------------------------------------- auth
   const loginBody = z.object({
     email: z.string().email(),
@@ -62,7 +84,8 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
   });
 
   app.post("/api/auth/login", async (req, reply) => {
-    const rl = limiter.check(`login:${clientIp(req)}`, LIMITS.login);
+    const rlKey = `login:${clientIp(req)}`;
+    const rl = limiter.peek(rlKey, LIMITS.login);
     if (!rl.ok) {
       reply.header("retry-after", String(rl.retryAfter));
       throw problem.tooMany("too many login attempts, slow down");
@@ -77,7 +100,10 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
     const row = rows[0];
     // identical error whether the email exists or the password is wrong
     const ok = row ? await argonVerify(row.pw_hash, body.password).catch(() => false) : false;
-    if (!row || !ok) throw problem.unauthorized("email or password is wrong");
+    if (!row || !ok) {
+      limiter.record(rlKey);              // only failed attempts count toward the limit
+      throw problem.unauthorized("email or password is wrong");
+    }
 
     const s = await session(req, reply);
     s.userId = Number(row.id);
@@ -103,6 +129,7 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
   app.get("/api/gates/:id/board", async (req, reply) => {
     const s = await currentUser(req, reply);
     const gateId = z.coerce.number().int().positive().parse((req.params as { id: string }).id);
+    await assertOwnGate(db, gateId, s.orgId);
 
     const board = await db.query(
       `SELECT gate_id, name, volcano_code, level, is_stale, active_zone_id,
@@ -146,7 +173,7 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
            FROM trail_poi WHERE trail_id = $1 ORDER BY km`,
         [t.id],
       );
-      poi = poiRes.rows;
+      poi = poiRes.rows.map((r) => toNum(r, ["id", "km"]));
       const cut = await db.query(
         `SELECT c.part_id, c.kind, c.label, c.noticenumber, c.from_km, c.to_km, c.length_km,
                 ST_AsGeoJSON(ST_Intersection(tr.geom::geometry, zp.geom::geometry))::json AS geojson
@@ -156,7 +183,7 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
           ORDER BY c.from_km`,
         [t.id],
       );
-      potongan = cut.rows;
+      potongan = cut.rows.map((r) => toNum(r, ["part_id", "from_km", "to_km", "length_km"]));
     }
 
     const trips = await db.query(
@@ -175,6 +202,10 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
         ORDER BY a.created_at DESC LIMIT 5`,
       [g.volcano_code, s.orgId],
     );
+
+    const lastCheck = g.last_check_id
+      ? await db.query(`SELECT level_seen, open_until_poi_id FROM gate_check WHERE id = $1`, [g.last_check_id])
+      : { rows: [] as Record<string, unknown>[] };
 
     const dataTime = await db.query(
       `SELECT route, last_ok_at FROM route_check ORDER BY route`,
@@ -212,7 +243,8 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
             id: Number(g.last_check_id),
             decision: g.decision,
             zone_id: num(g.checked_zone_id),
-            level_seen: null,
+            level_seen: num(lastCheck.rows[0]?.level_seen as number | null | undefined),
+            open_until_poi_id: num(lastCheck.rows[0]?.open_until_poi_id as number | null | undefined),
             checked_at: g.checked_at,
           }
         : null,
@@ -233,7 +265,6 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
       data_time: dataTime.rows,
       atribusi: ATTRIBUTION,
     };
-    guardText(JSON.stringify(payload.rekomendasi ?? {}), "recommendation");
     return payload;
   });
 
@@ -252,11 +283,12 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
     );
 
   app.post("/api/gates/:id/checks", async (req, reply) => {
-    const s = await currentUser(req, reply);
+    const s = await currentManager(req, reply);
     const gateId = z.coerce.number().int().positive().parse((req.params as { id: string }).id);
     const body = decisionBody.parse(req.body);
 
     return withTx(db, async (c) => {
+      await assertOwnGate(c, gateId, s.orgId);
       await c.query(`SELECT id FROM gate WHERE id = $1 FOR UPDATE`, [gateId]); // serialise per gate
       const gate = await c.query(
         `SELECT gate_id, volcano_code, level, active_zone_id, needs_check
@@ -274,6 +306,19 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
           level,
           level_label: LEVEL_LABEL[level] ?? null,
         });
+      }
+
+      if (body.open_until_poi_id != null) {
+        // the boundary point must lie on this gate's current trail
+        const poiOk = await c.query(
+          `SELECT 1 FROM trail_poi p
+            WHERE p.id = $1
+              AND p.trail_id = (SELECT id FROM trail WHERE gate_id = $2 ORDER BY id DESC LIMIT 1)`,
+          [body.open_until_poi_id, gateId],
+        );
+        if (!poiOk.rowCount) {
+          throw problem.badRequest("open_until_poi_id is not a point on this gate's current trail");
+        }
       }
 
       const check = await c.query(
@@ -308,8 +353,9 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
 
   // ----------------------------------------------------------------- gpx
   app.post("/api/gates/:id/trails", async (req, reply) => {
-    const s = await currentUser(req, reply);
+    const s = await currentManager(req, reply);
     const gateId = z.coerce.number().int().positive().parse((req.params as { id: string }).id);
+    await assertOwnGate(db, gateId, s.orgId);
     const raw = typeof req.body === "string" ? req.body : "";
     if (!raw) throw problem.badRequest("send the GPX file as the request body");
 
@@ -371,11 +417,22 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
     });
 
   app.post("/api/gates/:id/trips", async (req, reply) => {
-    const s = await currentUser(req, reply);
+    const s = await currentManager(req, reply);
     const gateId = z.coerce.number().int().positive().parse((req.params as { id: string }).id);
     const body = tripBody.parse(req.body);
 
+    // validate the phone before opening a transaction: a bad number is a 400, not a 500
+    let phone: string | null = null;
+    if (body.leader_phone) {
+      try {
+        phone = normalisePhone(body.leader_phone);
+      } catch (err) {
+        throw problem.badRequest((err as Error).message);
+      }
+    }
+
     return withTx(db, async (c) => {
+      await assertOwnGate(c, gateId, s.orgId);
       await c.query(`SELECT id FROM gate WHERE id = $1 FOR UPDATE`, [gateId]); // serialise per gate
       const board = await c.query(
         `SELECT gate_id, name, volcano_code, level, needs_check, active_zone_id, last_check_id,
@@ -391,8 +448,7 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
 
       let enc: Buffer | null = null;
       let hash: string | null = null;
-      if (body.leader_phone) {
-        const phone = normalisePhone(body.leader_phone);
+      if (phone) {
         const e = encryptPhone(phone, env.phoneEncKey, env.phoneHmacKey);
         enc = e.enc;
         hash = e.hash;
@@ -403,7 +459,7 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
                           leader_phone_hash, consent_at, start_date, end_date)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, status`,
         [gateId, body.booking_ref, body.group_size, enc, hash,
-         body.leader_phone ? new Date() : null, body.start_date, body.end_date],
+         phone ? new Date() : null, body.start_date, body.end_date],
       );
       const tripId = trip.rows[0].id;
 
@@ -441,7 +497,7 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
         sumber: "MAGMA Indonesia, PVMBG",
       };
       const json = JSON.stringify(content);
-      guardText(json, "card content");
+      guardOwnText(ATTRIBUTION, "card attribution");
 
       const card = await c.query(
         `INSERT INTO trip_card(trip_id, gate_check_id, content, content_hash)
@@ -463,11 +519,15 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
   const statusBody = z.object({ status: z.enum(["naik", "turun", "batal"]) });
 
   app.post("/api/trips/:id/status", async (req, reply) => {
-    const s = await currentUser(req, reply);
+    const s = await currentManager(req, reply);
     const tripId = z.coerce.number().int().positive().parse((req.params as { id: string }).id);
     const body = statusBody.parse(req.body);
     return withTx(db, async (c) => {
-      const cur = await c.query(`SELECT id, status FROM trip WHERE id = $1 FOR UPDATE`, [tripId]);
+      const cur = await c.query(
+        `SELECT t.id, t.status FROM trip t JOIN gate g ON g.id = t.gate_id
+          WHERE t.id = $1 AND g.org_id = $2 FOR UPDATE OF t`,
+        [tripId, s.orgId],
+      );
       if (!cur.rows[0]) throw problem.notFound("trip not found");
       const set =
         body.status === "naik"
@@ -551,10 +611,16 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
   });
 
   app.post("/api/alerts/:id/ack", async (req, reply) => {
-    const s = await currentUser(req, reply);
+    const s = await currentManager(req, reply);
     const alertId = z.coerce.number().int().positive().parse((req.params as { id: string }).id);
     return withTx(db, async (c) => {
-      const a = await c.query(`SELECT id FROM alert WHERE id = $1`, [alertId]);
+      // only alerts about a volcano where this organisation has a gate
+      const a = await c.query(
+        `SELECT a.id FROM alert a JOIN event e ON e.id = a.event_id
+          WHERE a.id = $1
+            AND EXISTS (SELECT 1 FROM gate g WHERE g.volcano_code = e.volcano_code AND g.org_id = $2)`,
+        [alertId, s.orgId],
+      );
       if (!a.rows[0]) throw problem.notFound("alert not found");
       await c.query(
         `INSERT INTO org_ack(alert_id, org_id, acked_by) VALUES ($1,$2,$3)
@@ -576,10 +642,20 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
   });
 
   app.post("/api/gates/:id/notify-trips", async (req, reply) => {
-    const s = await currentUser(req, reply);
+    const s = await currentManager(req, reply);
     const gateId = z.coerce.number().int().positive().parse((req.params as { id: string }).id);
     const body = z.object({ alert_id: z.number().int().positive() }).parse(req.body);
     return withTx(db, async (c) => {
+      await assertOwnGate(c, gateId, s.orgId);
+      // the alert must be about this gate's volcano
+      const al = await c.query(
+        `SELECT e.simulated FROM alert a JOIN event e ON e.id = a.event_id
+           JOIN gate g ON g.volcano_code = e.volcano_code
+          WHERE a.id = $1 AND g.id = $2`,
+        [body.alert_id, gateId],
+      );
+      if (!al.rows[0]) throw problem.notFound("alert not found for this gate");
+      const prefix = al.rows[0].simulated ? "SIMULASI: " : "";
       const created = await c.query(
         `INSERT INTO delivery(alert_id, trip_id, channel, body_rendered, ack_code, round_no)
          SELECT $1, t.id, 'sms', $2, jt_code(10),
@@ -589,7 +665,7 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
           WHERE t.gate_id = $3 AND t.leader_phone_enc IS NOT NULL
          RETURNING id`,
         [body.alert_id,
-         "SIMULASI/INFO: rekomendasi atau status gunung berubah. Buka kartu rombongan Anda. " + ATTRIBUTION,
+         prefix + "Rekomendasi atau status gunung berubah. Buka kartu rombongan Anda. " + ATTRIBUTION,
          gateId],
       );
       await c.query(
@@ -662,6 +738,19 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
     if (httpStatus === 400) {
       reply.code(400).type("application/problem+json").send(
         toBody(problem.badRequest(anyErr.message ?? "invalid request")),
+      );
+      return;
+    }
+    if (httpStatus === 413) {
+      reply.code(413).type("application/problem+json").send(
+        toBody(new Problem(413, "Payload Too Large", "the request body is larger than allowed (GPX max 1 MB)")),
+      );
+      return;
+    }
+    if (httpStatus === 415) {
+      reply.code(415).type("application/problem+json").send(
+        toBody(new Problem(415, "Unsupported Media Type",
+          "send JSON, or a GPX file as the raw body with Content-Type application/gpx+xml")),
       );
       return;
     }

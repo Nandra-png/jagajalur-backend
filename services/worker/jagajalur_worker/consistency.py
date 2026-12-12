@@ -23,3 +23,14 @@ def check_levels(cur, items: list, snapshot_id: int) -> list[dict]:
         if not ok:
             mismatches.append({"volcano": code, "shown": shown, "source": source})
     return mismatches
+
+
+def held_volcanoes(cur) -> set[str]:
+    """Volcanoes whose latest consistency check failed: their notifications are held."""
+    cur.execute(
+        """SELECT volcano_code FROM (
+             SELECT DISTINCT ON (volcano_code) volcano_code, ok
+               FROM consistency_check ORDER BY volcano_code, checked_at DESC, id DESC) x
+            WHERE NOT ok"""
+    )
+    return {r[0] for r in cur.fetchall()}

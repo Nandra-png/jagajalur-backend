@@ -31,9 +31,18 @@ set -a; . ./.env; set +a
 PY="./.venv/bin/python"
 [ -x "$PY" ] || { echo "venv missing: create it: /opt/homebrew/opt/python@3.12/bin/python3.12 -m venv .venv"; exit 1; }
 
+if ! "$PGBIN/psql" -q -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='jagajalur'" | grep -q 1; then
+  echo "role jagajalur does not exist yet: run 'bash scripts/db-setup.sh' once first"; exit 1
+fi
+
 echo "== 1. drop + recreate =="
 "$PGBIN/dropdb" --force --if-exists jagajalur
 "$PGBIN/createdb" -O jagajalur jagajalur
+# One day boundary for every session (API, worker, psql). current_date decides which
+# groups are active today and when a decision expires; without this the API (UTC) and
+# the worker (server zone) disagreed between 00:00 and 07:00 WIB.
+APP_TZ="${APP_TIMEZONE:-Asia/Jakarta}"
+"$PGBIN/psql" -q -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE jagajalur SET timezone TO '$APP_TZ';"
 
 echo "== 2. postgis extension =="
 "$PGBIN/psql" -q -d jagajalur -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS postgis;"

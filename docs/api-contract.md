@@ -11,17 +11,17 @@ not leaked as strings). Sessions: sealed cookie `jj_session`, HttpOnly, SameSite
 |---|---|---|---|
 | POST | `/api/auth/login` | public | 5 / 15 min per IP; Argon2id; same error for unknown email and wrong password |
 | POST | `/api/auth/logout` | session | destroys the session |
-| GET | `/api/gates/:id/board` | pengelola | everything the Gate Board screen needs in one call |
-| POST | `/api/gates/:id/checks` | pengelola | the manager's decision; **409** when zone or level changed |
-| POST | `/api/gates/:id/trails` | pengelola | GPX body; ≤1 MB, 2–5000 points, ≤30 km from the volcano |
-| POST | `/api/gates/:id/trips` | pengelola | group registration; **409** when the board needs checking |
-| POST | `/api/trips/:id/status` | pengelola | `naik` / `turun` / `batal` |
+| GET | `/api/gates/:id/board` | session, own organisation | everything the Gate Board screen needs in one call |
+| POST | `/api/gates/:id/checks` | pengelola, own organisation | the manager's decision; **409** when zone or level changed; **400** when `open_until_poi_id` is not on this gate's trail |
+| POST | `/api/gates/:id/trails` | pengelola, own organisation | raw GPX body (`Content-Type: application/gpx+xml`); ≤1 MB (**413** above), 2–5000 points, ≤30 km from the volcano; multipart → **415** |
+| POST | `/api/gates/:id/trips` | pengelola, own organisation | group registration; **409** when the board needs checking; invalid phone → **400** |
+| POST | `/api/trips/:id/status` | pengelola, own organisation | `naik` / `turun` / `batal` |
 | GET | `/api/cards/:code` | public | 30/min per IP; no personal data; `Cache-Control: no-store` |
 | GET | `/api/ack/:code` | public | read only — changes nothing (link previews hit it) |
 | POST | `/api/ack/:code` | public | 30/min per IP; `sent` → `acked` |
-| POST | `/api/alerts/:id/ack` | pengelola | org acknowledgement, one per alert per org |
-| POST | `/api/gates/:id/notify-trips` | pengelola | queues SMS deliveries for active groups |
-| GET | `/api/ops/health` | pengelola | data age per route, worker mode, quota, last consistency result |
+| POST | `/api/alerts/:id/ack` | pengelola | org acknowledgement, one per alert per org (only alerts about a volcano where the org has a gate) |
+| POST | `/api/gates/:id/notify-trips` | pengelola, own organisation | queues SMS deliveries for active groups; the alert must be about this gate's volcano; text starts with `SIMULASI:` only for simulated alerts |
+| GET | `/api/ops/health` | session | data age per route, worker mode, quota, last consistency result |
 | GET | `/api/impact` | public | aggregate counters only (P1) |
 | GET | `/healthz` | public | `{"ok":true,"mode":"fixtures"}` — liveness only |
 
@@ -41,12 +41,12 @@ not leaked as strings). Sessions: sealed cookie `jj_session`, HttpOnly, SameSite
   "zona": { "id": 4, "geojson": { "type": "MultiPolygon", "coordinates": [ … ] } },
   "jalur": { "id": 1, "name": "Jalur uji ke puncak", "length_km": 13.01,
              "geojson": { "type": "LineString", "coordinates": [ … ] },
-             "poi": [ { "id": 1, "name": "Ranu Kumbolo", "km": "6.59" }, … ] },
-  "potongan": [ { "kind": "radius", "label": "radius 5 km", "noticenumber": "202612101200",
-                  "from_km": "8.03", "to_km": "13.01", "length_km": "4.98",
+             "poi": [ { "id": 1, "name": "Ranu Kumbolo", "km": 6.59 }, … ] },
+  "potongan": [ { "part_id": 4, "kind": "radius", "label": "radius 5 km", "noticenumber": "202612101200",
+                  "from_km": 8.03, "to_km": 13.01, "length_km": 4.98,
                   "geojson": { "type": "LineString", … } } ],
-  "keputusan": { "id": 1, "decision": "buka_sampai", "zone_id": 4,
-                 "checked_at": "2026-12-12T12:37:44.472Z" },
+  "keputusan": { "id": 1, "decision": "buka_sampai", "zone_id": 4, "level_seen": 3,
+                 "open_until_poi_id": 1, "checked_at": "2026-12-12T12:37:44.472Z" },
   "perlu_diperiksa": false,
   "rombongan_aktif": [ { "id": 1, "booking_ref": "UJI-SMOKE-1", "group_size": 4,
                          "status": "terdaftar", "bisa_sms": true } ],
@@ -131,7 +131,8 @@ AES-256-GCM and hashed with HMAC-SHA-256; the card never contains it.
 ## Rules that hold for every endpoint
 
 1. zod validation before anything else; bad input → 400 with `issues`.
-2. Session + role check; missing session → 401, wrong role → 403.
+2. Session + role check; missing session → 401, wrong role → 403, a gate (or trip, alert) of
+   another organisation → 404.
 3. One transaction per mutation; `audit_log` row for every action that changes data.
 4. No personal data ever leaves the server: the board exposes `bisa_sms`, never the number.
 5. No endpoint in this API triggers simulation — `sim` lives in the worker CLI, terminal only.

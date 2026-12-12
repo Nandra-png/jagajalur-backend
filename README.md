@@ -38,7 +38,7 @@ bash scripts/dev-backend.sh      # worker (fixtures) + API on http://127.0.0.1:4
 Prove it works:
 
 ```bash
-bash scripts/smoke.sh            # 29 checks over HTTP, PASS/FAIL
+bash scripts/smoke.sh            # 42 checks over HTTP, PASS/FAIL
 bash scripts/check-all.sh        # SQL suites, pytest, typecheck, gitleaks, audits
 ```
 

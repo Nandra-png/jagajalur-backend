@@ -18,6 +18,18 @@ export PATH="/opt/homebrew/opt/node@24/bin:/opt/homebrew/opt/postgresql@18/bin:$
 Check: `node -v` (24.x), `python3.12 -V` (3.12.x), `psql --version` (18.x),
 `psql -d postgres -tAc "SELECT postgis_full_version()"` after step 2.
 
+## 0b. Project packages (once per clone)
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/pip install -r services/worker/requirements-dev.txt
+(cd services/api && npm ci)
+.venv/bin/pre-commit install          # gitleaks hook before the first commit
+```
+
+Without these, `db-reset.sh` stops at "venv missing" or fails to import psycopg, and the API
+cannot start (`npx tsx` needs `node_modules`).
+
 ## 1. Secrets
 
 ```bash
@@ -32,10 +44,11 @@ in a commit.
 ## 2. Database
 
 ```bash
-bash scripts/db-setup.sh       # role + database + postgis extension + schema 001/002
+bash scripts/db-setup.sh       # ONCE per machine: role jagajalur + database + postgis
 ```
 
-or the full reset (drops and recreates, needs the explicit flag):
+then, every time you want a clean database (drops and recreates, needs the explicit flag;
+it refuses to run if `db-setup.sh` has not created the role yet):
 
 ```bash
 bash scripts/db-reset.sh --yes
@@ -80,13 +93,21 @@ Starts the worker (`WORKER_MODE=fixtures`) and the API together, prefixes every 
 ## 5. Prove it
 
 ```bash
-bash scripts/smoke.sh          # 29 steps, PASS/FAIL, exits non-zero on any failure
+bash scripts/smoke.sh          # 42 steps, PASS/FAIL, exits non-zero on any failure
 bash scripts/check-all.sh      # SQL suites + pytest + typecheck + secret scan + audits
 ```
 
 `smoke.sh` walks the whole demo: login, Semeru board (km 8.03–13.01), decision, group with
 consent, card, `sim reco SMR --radius-km 8` (cut moves to 4.91–13.01), alert + delivery,
 acknowledgement (GET changes nothing, POST records), `sim reset` back to the official zone.
+
+## 5b. "Today" and the time zone
+
+`db-reset.sh` sets the database time zone to `APP_TIMEZONE` (default `Asia/Jakarta`). Every
+session (API, worker, psql) then agrees on `current_date`, which decides which groups are active
+today and when a decision expires at the turn of the day. Gates in WITA or WIT still use this
+one boundary; per-gate time zones are not implemented. The SQL test suites force `PGTZ=UTC`
+because their reference outputs were captured that way.
 
 ## 6. What "stale" means in fixtures mode
 

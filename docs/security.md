@@ -25,9 +25,18 @@ Encrypted cookie `jj_session`, sealed by **iron-session** (`sealData`/`unsealDat
 
 ## Roles
 
-`org_user.role ∈ {desa, bpbd, pemda, pengelola, ops}`. Every mutating endpoint calls
-`currentUser()` and checks the role: `pengelola` (or `ops`) for decisions, trails, trips, alerts,
-notify-trips, health. Unauthenticated → 401; wrong role → 403; both as problem+json.
+`org_user.role ∈ {desa, bpbd, pemda, pengelola, ops}`.
+
+- Every endpoint that changes data (decision, trail, trip, trip status, alert ack,
+  notify-trips) calls `currentManager()`: role `pengelola` only. Other roles → 403.
+- Reading the board and `ops/health` needs any logged-in user.
+- Every gate-scoped endpoint checks that the gate belongs to the user's organisation
+  (`assertOwnGate`). Another organisation gets 404, so it cannot even learn that the gate
+  exists. Trips and alerts are checked the same way through their gate or volcano.
+- The decision's `open_until_poi_id` must be a point on that gate's current trail (400
+  otherwise).
+
+Unauthenticated → 401; wrong role → 403; both as problem+json.
 
 ## Personal data: the group leader's phone
 
@@ -46,7 +55,7 @@ notify-trips, health. Unauthenticated → 401; wrong role → 403; both as probl
 
 | Surface | Limit |
 |---|---|
-| `POST /api/auth/login` | 5 per 15 min per IP, identical error for unknown email / wrong password |
+| `POST /api/auth/login` | 5 **failed** attempts per 15 min per client IP (successful logins are not counted), identical error for unknown email / wrong password. The client IP is taken from `X-Forwarded-For` only when the request comes from loopback (the frontend proxy on the same machine) |
 | `GET /api/cards/:code` | 30 per min per IP |
 | `POST /api/ack/:code` | 30 per min per IP |
 | MAGMA calls (worker) | self-limit 50/min, 4 500/day; login ≤1/hour |

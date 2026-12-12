@@ -11,19 +11,34 @@ ATTRIBUTION = "Sumber: MAGMA Indonesia, PVMBG · JagaJalur bukan kanal peringata
 
 
 def _impacted(cur, gate_id: int, level_rose: bool) -> bool:
+    """True when the level rose, or when the part of the trail that is open under the
+    gate's latest decision now lies (partly) inside the active zone.
+
+    buka_penuh -> the whole current trail is open: any cut counts.
+    buka_sampai -> only cuts starting at or before the boundary point count.
+    tutup / no decision -> nobody is on the trail by this gate's decision.
+    """
     if level_rose:
         return True
     cur.execute(
-        """SELECT 1
-             FROM gate_check gc
-             JOIN trail_poi p ON p.id = gc.open_until_poi_id
-             JOIN trail t ON t.id = p.trail_id
-             JOIN jt_trail_check(t.id) c ON true
-            WHERE gc.id = (SELECT id FROM gate_check WHERE gate_id=%s ORDER BY checked_at DESC LIMIT 1)
-              AND c.from_km <= p.km
-            LIMIT 1""",
+        """SELECT gc.decision, p.km, p.trail_id
+             FROM gate_check gc LEFT JOIN trail_poi p ON p.id = gc.open_until_poi_id
+            WHERE gc.gate_id = %s ORDER BY gc.checked_at DESC LIMIT 1""",
         (gate_id,),
     )
+    row = cur.fetchone()
+    if row is None or row[0] == "tutup":
+        return False
+    decision, boundary_km, boundary_trail = row
+    if decision == "buka_sampai":
+        cur.execute("SELECT 1 FROM jt_trail_check(%s) c WHERE c.from_km <= %s LIMIT 1",
+                    (boundary_trail, boundary_km))
+    else:                                               # buka_penuh
+        cur.execute(
+            """SELECT 1 FROM jt_trail_check(
+                   (SELECT id FROM trail WHERE gate_id = %s ORDER BY id DESC LIMIT 1)) LIMIT 1""",
+            (gate_id,),
+        )
     return cur.fetchone() is not None
 
 

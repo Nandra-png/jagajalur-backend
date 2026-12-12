@@ -9,7 +9,10 @@ const db = createPool(env.databaseUrl);
 
 const app = Fastify({
   logger: { level: env.logLevel },
-  trustProxy: false,
+  // The API listens on 127.0.0.1 only; requests reach it directly or through the
+  // frontend's proxy on the same machine. Trusting X-Forwarded-For from loopback lets the
+  // rate limits see the real client instead of one shared 127.0.0.1 for everyone.
+  trustProxy: ["127.0.0.1", "::1"],
   bodyLimit: 1024 * 1024 + 4096,     // GPX max 1 MB plus envelope
 });
 

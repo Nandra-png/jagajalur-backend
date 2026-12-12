@@ -147,10 +147,21 @@ def sim_reset() -> int:
         )
         cur.execute("DELETE FROM event WHERE simulated")
 
+        # Decisions taken against a simulated zone (and the groups registered under
+        # them, with their cards and deliveries) are demo data too. They reference the
+        # simulated zone, so they must go before it; otherwise the reset fails with a
+        # foreign-key error right after the most natural demo step ("keputusan baru").
+        sim_zones = """SELECT id FROM reco_zone WHERE parser_version = 'sim'
+                          OR var_report_id IN (SELECT id FROM var_report WHERE noticenumber LIKE '2099%')"""
         cur.execute(
-            """DELETE FROM reco_zone WHERE parser_version = 'sim'
-                 OR var_report_id IN (SELECT id FROM var_report WHERE noticenumber LIKE '2099%')"""
+            f"""DELETE FROM trip WHERE id IN (
+                  SELECT tc.trip_id FROM trip_card tc JOIN gate_check gc ON gc.id = tc.gate_check_id
+                   WHERE gc.zone_id IN ({sim_zones}))"""
         )
+        trips_removed = cur.rowcount
+        cur.execute(f"DELETE FROM gate_check WHERE zone_id IN ({sim_zones})")
+        checks_removed = cur.rowcount
+        cur.execute(f"DELETE FROM reco_zone WHERE id IN ({sim_zones})")
         cur.execute("DELETE FROM var_report WHERE noticenumber LIKE '2099%'")
         cur.execute(
             """DELETE FROM source_snapshot WHERE endpoint LIKE '%(SIMULASI)%'"""
@@ -167,7 +178,8 @@ def sim_reset() -> int:
                 (code,),
             )
         con.commit()
-    print(f"sim reset: removed {len(sim_events)} simulated event(s) for {len(codes)} volcano(es)")
+    print(f"sim reset: removed {len(sim_events)} simulated event(s) for {len(codes)} volcano(es), "
+          f"{checks_removed} decision(s) and {trips_removed} group(s) made during the simulation")
     return 0
 
 

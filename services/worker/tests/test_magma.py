@@ -81,7 +81,25 @@ def test_login_stores_token_and_second_login_is_refused(live_cfg, clean_magma_ta
     assert calls["login"] == 1              # and it did not even hit the network
 
 
-def test_401_triggers_exactly_one_relogin(live_cfg, clean_magma_tables):
+def test_401_inside_the_hour_does_not_log_in_again(live_cfg, clean_magma_tables):
+    """A 401 shortly after a login must not cause a second login (1 login per hour)."""
+    calls = {"login": 0, "get": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/api/login/stakeholder"):
+            calls["login"] += 1
+            return login_response(f"tok-{calls['login']}")
+        calls["get"] += 1
+        return httpx.Response(401, json={"message": "Unauthorized"})
+
+    client = magma.MagmaClient(live_cfg, cursor_factory(live_cfg.database_url),
+                               http=httpx.Client(transport=httpx.MockTransport(handler)))
+    with pytest.raises(magma.LoginTooSoon):
+        client.get("volcano_list", backoff=(0, 0, 0))
+    assert calls["login"] == 1
+
+
+def test_401_after_the_hour_triggers_exactly_one_relogin(live_cfg, clean_magma_tables):
     calls = {"login": 0, "get": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -95,9 +113,65 @@ def test_401_triggers_exactly_one_relogin(live_cfg, clean_magma_tables):
 
     client = magma.MagmaClient(live_cfg, cursor_factory(live_cfg.database_url),
                                http=httpx.Client(transport=httpx.MockTransport(handler)))
-    resp = client.get("volcano_list")
+    client.login()
+    with psycopg.connect(live_cfg.database_url) as con, con.cursor() as cur:   # pretend 62 min passed
+        cur.execute("UPDATE magma_login SET attempted_at = now() - interval '62 minutes'")
+        con.commit()
+    resp = client.get("volcano_list", backoff=(0, 0, 0))
     assert resp.status_code == 200
     assert calls == {"login": 2, "get": 2}
+
+
+def test_concurrent_start_logs_in_once(live_cfg, clean_magma_tables):
+    """Five routes starting together with no token: exactly one login."""
+    import threading
+    import time
+    calls = {"login": 0}
+    lock = threading.Lock()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/api/login/stakeholder"):
+            with lock:
+                calls["login"] += 1
+            time.sleep(0.2)
+            return login_response()
+        return httpx.Response(200, json=[])
+
+    client = magma.MagmaClient(live_cfg, cursor_factory(live_cfg.database_url),
+                               http=httpx.Client(transport=httpx.MockTransport(handler)))
+    errors: list[str] = []
+
+    def run(key: str) -> None:
+        try:
+            client.get(key, backoff=(0, 0, 0))
+        except Exception as exc:                # noqa: BLE001
+            errors.append(type(exc).__name__)
+
+    threads = [threading.Thread(target=run, args=(k,))
+               for k in ("volcano_list", "var", "ven", "visual", "press_release")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert calls["login"] == 1
+
+
+def test_failed_logins_are_capped(live_cfg, clean_magma_tables):
+    calls = {"login": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["login"] += 1
+        return httpx.Response(500, json={})
+
+    client = magma.MagmaClient(live_cfg, cursor_factory(live_cfg.database_url),
+                               http=httpx.Client(transport=httpx.MockTransport(handler)))
+    for _ in range(5):
+        with pytest.raises(RuntimeError):
+            client.login()
+    with pytest.raises(magma.LoginTooSoon):
+        client.login()
+    assert calls["login"] == 5
 
 
 def test_403_stops_polling(live_cfg, clean_magma_tables):

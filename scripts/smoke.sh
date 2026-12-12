@@ -13,7 +13,10 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
+[ -f .env ] && { set -a; . ./.env; set +a; }       # DATABASE_URL for the psql checks
+: "${DATABASE_URL:?DATABASE_URL missing: create .env (bash scripts/gen-env.sh)}"
 API="${API:-http://127.0.0.1:4000}"
+PGBIN="${PGBIN:-/opt/homebrew/opt/postgresql@18/bin}"
 JAR="$(mktemp)"; trap 'rm -f "$JAR"' EXIT
 CRED="$HOME/jagajalur-private/demo-credentials.txt"
 PY="$(command -v python3)"
@@ -103,8 +106,9 @@ NEEDS2=$(dig "str(d['perlu_diperiksa'])" < /tmp/smoke_board2.json)
 [ "$NEEDS2" = "False" ] && pass "board no longer needs check after decision" || fail "needs_check after decision" "got $NEEDS2"
 
 # --- 4. trip with consent ---------------------------------------------------
-START=$(date +%Y-%m-%d)
-END=$(date -v+1d +%Y-%m-%d 2>/dev/null || date -d '+1 day' +%Y-%m-%d)
+# "today" as the database sees it (APP_TIMEZONE), so the group is active right away
+START=$("$PGBIN/psql" "$DATABASE_URL" -tAc "SELECT current_date" | tr -d ' ')
+END=$("$PGBIN/psql" "$DATABASE_URL" -tAc "SELECT current_date + 1" | tr -d ' ')
 STAMP=$(date +%H%M%S)
 trip=$("$PY" -c "import json,sys;print(json.dumps({'booking_ref':sys.argv[3],'group_size':4,'start_date':sys.argv[1],'end_date':sys.argv[2],'leader_phone':'081234567890','consent':True}))" "$START" "$END" "UJI-SMOKE-$STAMP")
 code=$(curl -sS -b "$JAR" -o /tmp/smoke_trip.json -w '%{http_code}' \
@@ -132,6 +136,52 @@ TPOIS=$(dig "int(d['trail']['pois'])" < /tmp/smoke_trail.json 2>/dev/null)
 [ "$code" = "200" ] && [ "${TPOIS:-0}" -ge 1 ] && pass "GPX uploaded: trail stored with $TPOIS POI" \
   || fail "trails" "http $code pois ${TPOIS:-?} $(cat /tmp/smoke_trail.json)"
 
+# --- 4c. input and access rules (each must be a clean 4xx, never a 500) ----
+bad_phone=$("$PY" -c "import json,sys;print(json.dumps({'booking_ref':'UJI-BADPHONE','group_size':2,'start_date':sys.argv[1],'end_date':sys.argv[1],'leader_phone':'12345','consent':True}))" "$START")
+code=$(curl -sS -b "$JAR" -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d "$bad_phone" "$API/api/gates/1/trips")
+[ "$code" = "400" ] && pass "invalid phone number 400" || fail "invalid phone" "got $code"
+
+head -c 1100000 /dev/zero | tr '\0' 'a' > /tmp/smoke_big.gpx
+code=$(curl -sS -b "$JAR" -o /dev/null -w '%{http_code}' -H 'content-type: application/gpx+xml' \
+  --data-binary @/tmp/smoke_big.gpx "$API/api/gates/1/trails")
+[ "$code" = "413" ] && pass "GPX over 1 MB 413" || fail "GPX over 1 MB" "got $code"
+
+code=$(curl -sS -b "$JAR" -o /dev/null -w '%{http_code}' -F 'file=@/tmp/smoke_route.gpx' "$API/api/gates/1/trails")
+[ "$code" = "415" ] && pass "multipart upload 415 (send the raw GPX body)" || fail "multipart upload" "got $code"
+
+curl -sS -b "$JAR" -o /tmp/smoke_marapi.json "$API/api/gates/3/board"
+MZ=$(dig "d['zona']['id']" < /tmp/smoke_marapi.json); ML=$(dig "d['gate']['level']" < /tmp/smoke_marapi.json)
+code=$(curl -sS -b "$JAR" -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
+  -d "{\"zone_id\":$MZ,\"level_seen\":$ML,\"decision\":\"buka_sampai\",\"open_until_poi_id\":$POI}" "$API/api/gates/3/checks")
+[ "$code" = "400" ] && pass "boundary point from another gate's trail 400" || fail "foreign POI" "got $code"
+
+OPS_PW=$(awk -F' : ' '/uji-ops@contoh.test/{print $2}' "$CRED")
+if [ -n "$OPS_PW" ]; then
+  OJAR="$(mktemp)"
+  curl -sS -c "$OJAR" -o /dev/null -H 'content-type: application/json' \
+    -d "$("$PY" -c "import json,sys;print(json.dumps({'email':'uji-ops@contoh.test','password':sys.argv[1]}))" "$OPS_PW")" "$API/api/auth/login"
+  code=$(curl -sS -b "$OJAR" -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d "$dec" "$API/api/gates/1/checks")
+  [ "$code" = "403" ] && pass "ops role cannot decide (403)" || fail "ops decision" "got $code"
+  rm -f "$OJAR"
+fi
+
+# another organisation must not see or change this gate
+"$PGBIN/psql" "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -c "
+  INSERT INTO org(kind, name) SELECT 'pengelola', 'UJI Lembaga Lain (smoke)'
+   WHERE NOT EXISTS (SELECT 1 FROM org WHERE name = 'UJI Lembaga Lain (smoke)');
+  INSERT INTO org_user(org_id, email, pw_hash, role)
+  SELECT o.id, 'uji-lain@contoh.test', (SELECT pw_hash FROM org_user WHERE email = 'uji-gerbang@contoh.test'), 'pengelola'
+    FROM org o WHERE o.name = 'UJI Lembaga Lain (smoke)'
+     AND NOT EXISTS (SELECT 1 FROM org_user WHERE email = 'uji-lain@contoh.test');" >/dev/null
+XJAR="$(mktemp)"
+curl -sS -c "$XJAR" -o /dev/null -H 'content-type: application/json' \
+  -d "$("$PY" -c "import json,sys;print(json.dumps({'email':'uji-lain@contoh.test','password':sys.argv[1]}))" "$PW")" "$API/api/auth/login"
+code=$(curl -sS -b "$XJAR" -o /dev/null -w '%{http_code}' "$API/api/gates/1/board")
+[ "$code" = "404" ] && pass "other organisation cannot read this gate (404)" || fail "cross-org board" "got $code"
+code=$(curl -sS -b "$XJAR" -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d "$dec" "$API/api/gates/1/checks")
+[ "$code" = "404" ] && pass "other organisation cannot decide for this gate (404)" || fail "cross-org decision" "got $code"
+rm -f "$XJAR"
+
 # --- 5. card ---------------------------------------------------------------
 CODE=$(dig "d['card']['code']" < /tmp/smoke_trip.json)
 curl -sS -o /tmp/smoke_card.json -D /tmp/smoke_card.hdr "$API/api/cards/$CODE"
@@ -144,7 +194,6 @@ NC=$(dig "str(d['newer_available'])" < /tmp/smoke_card.json)
 
 # --- 6. simulation: recommendation changes while a group is on the trail ----
 export DEMO_MODE=1
-PGBIN="${PGBIN:-/opt/homebrew/opt/postgresql@18/bin}"
 WK=services/worker
 "$PY" -m jagajalur_worker.cli sim reco SMR --radius-km 8 >/tmp/smoke_sim.log 2>&1 \
   || { ( cd "$WK" && PYTHONPATH=. ../../.venv/bin/python -m jagajalur_worker.cli sim reco SMR --radius-km 8 >/tmp/smoke_sim.log 2>&1 ); }
@@ -155,6 +204,15 @@ NEEDS3=$(dig "str(d['perlu_diperiksa'])" < /tmp/smoke_board3.json)
 RANGE3=$(dig "','.join(f\"{float(p['from_km']):.2f}-{float(p['to_km']):.2f}\" for p in d['potongan'])" < /tmp/smoke_board3.json)
 [ "$NEEDS3" = "True" ] && pass "board needs check again after the change" || fail "needs_check after change" "got $NEEDS3"
 [ "$RANGE3" = "4.91-13.01" ] && pass "cut moved to km 4.91–13.01 with the 8 km zone" || fail "cut after change" "got '$RANGE3'"
+
+# a decision and a group registered DURING the simulation must not block sim reset
+SZ=$(dig "d['zona']['id']" < /tmp/smoke_board3.json)
+code=$(curl -sS -b "$JAR" -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
+  -d "{\"zone_id\":$SZ,\"level_seen\":$LEVEL,\"decision\":\"tutup\",\"note\":\"UJI keputusan saat simulasi\"}" "$API/api/gates/1/checks")
+[ "$code" = "200" ] && pass "new decision (tutup) against the simulated zone" || fail "decision during simulation" "got $code"
+simtrip=$("$PY" -c "import json,sys;print(json.dumps({'booking_ref':'UJI-SIM-'+sys.argv[2],'group_size':2,'start_date':sys.argv[1],'end_date':sys.argv[1]}))" "$START" "$STAMP")
+code=$(curl -sS -b "$JAR" -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d "$simtrip" "$API/api/gates/1/trips")
+[ "$code" = "200" ] && pass "group registered during the simulation" || fail "group during simulation" "got $code"
 
 # --- 7. alert + delivery to the group --------------------------------------
 ( cd "$WK" && PYTHONPATH=. ../../.venv/bin/python -m jagajalur_worker.notify >/tmp/smoke_notify.log 2>&1 )

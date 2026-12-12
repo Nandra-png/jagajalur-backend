@@ -125,6 +125,22 @@ def ingest_var(cur, items: list, fetched_at: datetime, snap_id: int) -> dict:
         vid = row[0]
         stats["laporan"] += 1
 
+        # A new report whose recommendation text is identical to the active zone's
+        # keeps that zone (same zone_id), so the manager's decision stays valid. Only the
+        # quoted report number moves forward. PVMBG publishes a report every few hours;
+        # without this, every report would invalidate every decision on that volcano.
+        reco_hash = hashlib.sha256(reco.encode()).hexdigest()
+        cur.execute(
+            """SELECT z.id, r.reco_hash FROM reco_zone z JOIN var_report r ON r.id = z.var_report_id
+                WHERE z.volcano_code = %s AND z.valid_to IS NULL""",
+            (g["code"],),
+        )
+        active = cur.fetchone()
+        if active is not None and active[1] == reco_hash:
+            cur.execute("UPDATE reco_zone SET var_report_id = %s WHERE id = %s", (vid, active[0]))
+            stats["teks_sama"] = stats.get("teks_sama", 0) + 1
+            continue
+
         parsed = reco_parse.parse(reco)
         # Close the zone this report supersedes before opening the new one: the
         # reco_zone_one_active index allows a single open zone per volcano.

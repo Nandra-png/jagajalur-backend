@@ -43,7 +43,9 @@ def _payload(cur, code: str) -> list[dict]:
                        "regency": regency, "province": province},
         "laporan_terakhir": {
             "noticenumber": NEW_REPORT, "tanggal": tanggal,
-            "rekomendasi": reco,
+            # changed text: a new zone is expected (same text keeps the zone, see
+            # test_reco_change.py)
+            "rekomendasi": reco + "\n9. Kalimat uji regresi.",
             "visual": {"deskripsi": visual},
             "klimatologi": {"deskripsi": klim},
             "gempa": {"deskripsi": gempa},
