@@ -1,0 +1,21 @@
+# Secret scanning is mandatory (Peraturan Ketentuan Teknis 7.1: no credential may
+# ever enter the repository, including history). The hook uses the locally installed
+# gitleaks binary (language: system) so a commit never depends on network access.
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks-protect
+        name: gitleaks (staged changes)
+        entry: gitleaks protect --staged --redact --no-banner
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
+
+      - id: no-env-file
+        name: never commit .env
+        entry: >-
+          bash -c 'if git diff --cached --name-only | grep -qx ".env";
+          then echo "refusing to commit .env"; exit 1; fi'
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]

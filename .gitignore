@@ -1,0 +1,40 @@
+# --- secrets: never commit these ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+data/live/
+
+# --- node ---
+node_modules/
+.next/
+out/
+*.log
+npm-debug.log*
+
+# --- python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# --- local db / dumps ---
+*.dump
+*.sql.gz
+pgdata/
+.tmp/
+
+# --- os / editor ---
+.DS_Store
+.idea/
+.vscode/
+
+# --- brief assets stay outside the repo (decision 2026-12-12) ---
+brief/
