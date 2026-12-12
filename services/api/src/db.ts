@@ -12,9 +12,8 @@ export function createPool(databaseUrl: string): pg.Pool {
     // keep timestamptz rendering stable and UTC everywhere
     options: "-c timezone=UTC",
   });
-  // A dropped backend (db-reset, check-all, a killed psql session) emits 'error' on the
-  // idle client. Without a listener Node treats it as an unhandled error and exits the
-  // whole API — a maintenance window must not take the process down.
+  // An idle client whose backend was dropped emits 'error'. Without a listener Node
+  // treats that as unhandled and exits, so keep the process alive and log it.
   pool.on("error", (err) => {
     process.stderr.write(`[db] idle client error: ${err.message}\n`);
   });

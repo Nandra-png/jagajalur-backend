@@ -1,13 +1,9 @@
-"""Alert matrix: decide who is told, and queue the deliveries.
+"""Alert matrix: who gets told, and what gets queued.
 
-Rules (panduan-peran B8):
-  * impacted  = level rose, OR the opened trail segment (up to the decision's
-                boundary POI) now cuts the new zone;
-  * impacted  -> severity darurat: alert for the manager's org, delivery to every
-                sms_contact of that org, delivery to every active trip that has a
-                phone;
-  * otherwise -> severity penting for the manager only, no trip SMS.
-Every message carries source, data time and "bukan kanal peringatan resmi".
+impacted = the level rose, or the opened trail segment (up to the decision boundary)
+now cuts the new zone. impacted -> darurat: org alert, org SMS contacts, and every
+active trip that has a phone. Otherwise -> penting for the manager only.
+Messages carry source, data time and the "bukan kanal peringatan resmi" line.
 """
 from __future__ import annotations
 

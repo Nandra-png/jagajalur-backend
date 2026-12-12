@@ -1,19 +1,9 @@
-"""MAGMA API client — the only code allowed to call MAGMA.
+"""MAGMA API client.
 
-Hard rules baked in (panduan-peran B4, Peraturan Ketentuan Teknis 2–3):
-  * fixed route table, no free-form URLs;
-  * token stored and reused; login only when there is no valid token or on 401,
-    and only if the last successful login was >= 61 minutes ago;
-  * httpx/httpcore loggers at WARNING before the first call, so the login URL —
-    which carries app_id and secret_key in the query string — never reaches a log;
-  * 403 means the credential is disabled/expired: stop all polling;
-  * 429 honours Retry-After; 5xx/network retries 1 s, 4 s, 16 s;
-  * quota guard refuses a call past 50/min or 4 500/day.
-
-Synchronous on purpose: the scheduler runs each poll in a worker thread
-(`asyncio.to_thread`), so blocking here keeps the code small and testable.
-
-Fixtures mode never constructs an HTTP client at all.
+Only this module may call MAGMA. Fixed route table, reused token, one login per
+hour, Retry-After on 429, polling stops on 403, local quota check before each call.
+Synchronous because the scheduler already calls it from a worker thread. In
+fixtures mode no HTTP client is constructed.
 """
 from __future__ import annotations
 

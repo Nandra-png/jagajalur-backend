@@ -1,10 +1,11 @@
-"""Delivery sender (P1). Real gateways are optional; without them the send is
-marked as simulated so the state machine stays honest and ack still works.
+"""Delivery sender.
 
-  python -m jagajalur_worker.notify            # drain the queue once
+Drains queued deliveries. Without a configured gateway the send is recorded as
+simulated (provider_msg_id) so the state machine and the ack flow still work.
 
-The transition queued -> sending -> sent is enforced by the database trigger
-`delivery_transition_trg`, so this module cannot invent a status.
+  python -m jagajalur_worker.notify
+
+Status changes go through delivery_transition_trg; this module cannot invent one.
 """
 from __future__ import annotations
 

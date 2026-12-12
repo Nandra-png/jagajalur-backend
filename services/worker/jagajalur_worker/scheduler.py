@@ -1,9 +1,9 @@
 """Poll scheduler.
 
-One asyncio task per route. Every successful poll updates route_check; the ingest
-path only runs when the payload hash differs from the last snapshot for that route.
-`jt_mark_level_fresh(6)` runs after volcano/list in LIVE mode only — in fixtures mode
-it must not run, or archived data would be stamped fresh.
+One asyncio task per route. Every successful poll updates route_check; ingest runs
+only when the payload hash differs from the last snapshot. In live mode volcano/list
+also calls jt_mark_level_fresh(6); fixtures mode skips it so archived data keeps its
+real age.
 """
 from __future__ import annotations
 

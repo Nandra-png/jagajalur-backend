@@ -12,8 +12,8 @@
 #   6. fixtures ingest                   volcano data must exist before the seed
 #   7. db/seed/010_seed.sql              gate.volcano_code REFERENCES volcano(code)
 #
-# The seed runs last for a hard reason: gate.volcano_code is a foreign key to
-# volcano(code) and gate_check.zone_id references reco_zone(id) (panduan-peran A3).
+# The seed runs last: gate.volcano_code is a foreign key to volcano(code) and
+# gate_check.zone_id references reco_zone(id).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -23,13 +23,13 @@ DO_SEED=1
 [ "${1:-}" = "--yes" ] || { echo "refusing to drop the database without --yes"; exit 2; }
 for a in "$@"; do [ "$a" = "--no-seed" ] && DO_SEED=0; done
 
-[ -f .env ] || { echo ".env missing — run: bash scripts/gen-env.sh"; exit 1; }
+[ -f .env ] || { echo ".env missing: run: bash scripts/gen-env.sh"; exit 1; }
 # shellcheck disable=SC1091
 set -a; . ./.env; set +a
 : "${DATABASE_URL:?.env has no DATABASE_URL}"
 
 PY="./.venv/bin/python"
-[ -x "$PY" ] || { echo "venv missing — create it: /opt/homebrew/opt/python@3.12/bin/python3.12 -m venv .venv"; exit 1; }
+[ -x "$PY" ] || { echo "venv missing: create it: /opt/homebrew/opt/python@3.12/bin/python3.12 -m venv .venv"; exit 1; }
 
 echo "== 1. drop + recreate =="
 "$PGBIN/dropdb" --force --if-exists jagajalur

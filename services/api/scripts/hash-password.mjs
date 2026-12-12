@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Print an Argon2id hash for the seed. The password is read from the prompt or
- * from stdin — never from argv, so it never lands in shell history or `ps`.
+ * Print an Argon2id hash for the seed. The password comes from the prompt or stdin,
+ * never from argv, so it does not reach shell history or `ps`.
  *
- *   node scripts/hash-password.mjs            (prompts)
+ *   node scripts/hash-password.mjs
  *   printf '%s' "$PW" | node scripts/hash-password.mjs
  */
 import { hash } from "@node-rs/argon2";

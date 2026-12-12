@@ -1,7 +1,4 @@
-/**
- * Environment configuration. Secrets come from the environment only.
- * Nothing here is ever logged.
- */
+/** Environment configuration. Secrets are read from the environment, never logged. */
 export interface Env {
   databaseUrl: string;
   host: string;

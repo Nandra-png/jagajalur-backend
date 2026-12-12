@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The whole gate: SQL suites, worker pytest, API typecheck+tests, secret scan,
-# dependency audit, listener check. Every step prints PASS/FAIL; exit != 0 on any FAIL.
+# Gate: SQL suites, worker pytest, API typecheck, secret scan, dependency audit,
+# listener check. Prints PASS/FAIL per step and exits non-zero on any failure.
 #
 #   bash scripts/check-all.sh            (expects a fresh DB: scripts/db-reset.sh --yes)
 set -uo pipefail
@@ -15,7 +15,7 @@ set -a; . ./.env; set +a
 PY="./.venv/bin/python"
 FAILS=0
 pass() { printf 'PASS  %s\n' "$1"; }
-fail() { printf 'FAIL  %s — %s\n' "$1" "$2"; FAILS=$((FAILS+1)); }
+fail() { printf 'FAIL  %s: %s\n' "$1" "$2"; FAILS=$((FAILS+1)); }
 step() { printf '\n== %s\n' "$1"; }
 
 step "1. SQL test suites (each on a freshly reset database)"
@@ -24,7 +24,7 @@ if bash scripts/run-sql-tests.sh > /tmp/check_sql.log 2>&1; then
 else
   fail "SQL suites" "$(tail -5 /tmp/check_sql.log)"
 fi
-# The suites deliberately run on a clean database and leave their own test rows behind
+# The suites run on a clean database and leave their own test rows behind
 # (JagaJalur-test.sql J1 inserts a placeholder account with the hash "$argon2id$UJI").
 # Restore the development/demo state so the checkout is usable right after a check run.
 step "1b. restore dev database (schema + fixtures + seed)"

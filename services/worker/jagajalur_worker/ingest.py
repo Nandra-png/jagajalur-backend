@@ -1,12 +1,8 @@
 """Ingest MAGMA payloads into PostgreSQL/PostGIS.
 
-Ported from `kode/load_archive.py` (which was tested against the 51-response
-archive). The logic is unchanged; it is split per data type so the scheduler can
-call it for each new snapshot, and it returns what changed so event detection can
-compare. Every function is idempotent: re-ingesting the same payload changes
-nothing.
-
-No network here. No credential is read or written.
+One function per data type so the scheduler can call it for each new snapshot and
+event detection can compare results. Idempotent: re-ingesting the same payload
+changes nothing. No network, no credentials.
 """
 from __future__ import annotations
 

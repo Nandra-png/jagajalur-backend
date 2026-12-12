@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
-# Run the worker (fixtures mode) and the API together, prefixed logs, clean Ctrl+C.
+# Run the worker (fixtures mode) and the API together with prefixed logs.
 #
 #   bash scripts/dev-backend.sh
 #
-# Worker  -> stdout, prefix [worker]
-# API     -> stdout, prefix [api   ]
-# Ctrl+C stops both (trap), so no orphan node/python process is left behind.
+# Ctrl+C stops both.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-[ -f .env ] || { echo ".env missing — run: bash scripts/gen-env.sh"; exit 1; }
+[ -f .env ] || { echo ".env missing: run: bash scripts/gen-env.sh"; exit 1; }
 # shellcheck disable=SC1091
 set -a; . ./.env; set +a
 

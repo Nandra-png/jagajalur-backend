@@ -20,9 +20,9 @@ for (const type of ["application/gpx+xml", "application/xml", "text/xml", "text/
   });
 }
 
-// JSON is parsed here so an empty body is accepted as {} — endpoints such as
-// /api/ack/:code and /api/auth/logout take no body, and a client that still sends
-// `Content-Type: application/json` must not get a 500. Malformed JSON stays a 400.
+// JSON is parsed here so an empty body counts as {}. Endpoints such as /api/ack/:code
+// and /api/auth/logout take no body, and a client that still sends
+// Content-Type: application/json must not get a 500. Malformed JSON stays a 400.
 app.addContentTypeParser("application/json", { parseAs: "string" }, (_req, body, done) => {
   const raw = typeof body === "string" ? body.trim() : "";
   if (raw === "") {

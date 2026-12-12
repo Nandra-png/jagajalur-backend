@@ -1,12 +1,11 @@
-"""Simulation CLI for the demo. Requires DEMO_MODE=1 and runs from the terminal only.
+"""Simulation CLI. Requires DEMO_MODE=1 and runs from the terminal.
 
   python -m jagajalur_worker.cli sim reco SMR --radius-km 8
   python -m jagajalur_worker.cli sim level SMR 4
   python -m jagajalur_worker.cli sim reset
 
-Every row created here is marked `simulated = true` (or carries the 2099 fake
-noticenumber prefix), and `sim reset` removes all of it, restoring the official
-zone. Nothing from this module is exposed over HTTP.
+Rows created here are marked simulated = true or use the 2099 noticenumber prefix.
+sim reset removes them and restores the official zone. Not exposed over HTTP.
 """
 from __future__ import annotations
 

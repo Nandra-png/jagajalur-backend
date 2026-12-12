@@ -1,11 +1,10 @@
--- 003_worker.sql — tables owned by the Python worker (B3).
--- Applied after 002_jagajalur.sql. Only the worker reads/writes these tables;
--- the API must never read magma_token (see docs/security.md, 004_roles.sql).
--- Replaces Valkey: token, quota and per-route freshness live in PostgreSQL.
+-- 003_worker.sql: tables used by the Python worker.
+-- Applied after 002_jagajalur.sql. Only the worker reads and writes them; the API
+-- must not read magma_token. Token, quota and per-route freshness live here.
 
 -- ---------------------------------------------------------------------------
 -- Single-row token store. `id` is pinned to true so a second row is impossible.
--- expired_at is stored exactly as the API returned it (text, no zone) — the worker
+-- expired_at is stored exactly as the API returned it (text, no zone): the worker
 -- never computes expiry from it; it re-logs in only when the API answers 401.
 -- ---------------------------------------------------------------------------
 CREATE TABLE magma_token (
@@ -45,8 +44,8 @@ CREATE INDEX magma_call_route_time ON magma_call (route, called_at DESC);
 
 -- ---------------------------------------------------------------------------
 -- Last successful poll per route. Updated on EVERY successful poll, including
--- polls whose payload hash did not change — otherwise unchanged data would be
--- rendered stale (teknis, volcano/list "Diolah").
+-- polls whose payload hash did not change: otherwise unchanged data would be
+-- rendered stale.
 -- ---------------------------------------------------------------------------
 CREATE TABLE route_check (
   route       text        PRIMARY KEY,

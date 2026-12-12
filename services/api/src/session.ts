@@ -2,12 +2,8 @@ import { sealData, unsealData } from "iron-session";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 /**
- * Session cookie, sealed and unsealed by iron-session (no hand-rolled crypto).
- *
- * The cookie store adapter that iron-session offers for custom frameworks did not
- * survive a plain `curl -c jar -b jar` round trip in this stack, so the cookie is
- * read and written here explicitly and only the sealing/unsealing comes from the
- * library. Attributes: HttpOnly, SameSite=Lax, Path=/, explicit Max-Age.
+ * Session cookie. Sealing and unsealing come from iron-session; the cookie is read
+ * and written here. Attributes: HttpOnly, SameSite=Lax, Path=/, explicit Max-Age.
  */
 export interface SessionData {
   userId?: number;

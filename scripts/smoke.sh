@@ -7,10 +7,9 @@
 # Requires: API on 127.0.0.1:4000, database seeded, demo passwords in
 # ~/jagajalur-private/demo-credentials.txt (never in the repo).
 # Re-runnable: booking references carry a timestamp, so a second run does not collide.
-# It is NOT a database reset: counts accumulate across runs (assertions use >= where
-# accumulation is expected). NOTE: the login limiter is 5 attempts / 15 min per IP and
-# lives in the API process — after two runs inside 15 minutes, restart the API (the
-# limiter resets) instead of weakening the limit.
+# Not a database reset: counts accumulate (assertions use >= where expected).
+# The login limiter is 5 attempts / 15 min per IP and lives in the API process, so a
+# third run inside 15 minutes needs an API restart.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -23,7 +22,7 @@ RESET=0
 for a in "$@"; do [ "$a" = "--reset" ] && RESET=1; done
 
 pass() { printf 'PASS  %s\n' "$1"; }
-fail() { printf 'FAIL  %s — %s\n' "$1" "$2"; FAILS=$((FAILS+1)); }
+fail() { printf 'FAIL  %s: %s\n' "$1" "$2"; FAILS=$((FAILS+1)); }
 dig()  { "$PY" -c "import json,sys;d=json.load(sys.stdin);print($1)" 2>/dev/null; }
 
 [ -f "$CRED" ] || { echo "missing $CRED (demo passwords)"; exit 2; }

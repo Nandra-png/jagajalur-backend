@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [ -f .env ]; then
-  echo ".env already exists — refusing to overwrite. Delete it yourself if you really want a new one."
+  echo ".env already exists: refusing to overwrite. Delete it yourself if you really want a new one."
   exit 1
 fi
 

@@ -1,11 +1,10 @@
--- 010_seed.sql — development/demo seed. NOT official data; every row is marked UJI.
+-- 010_seed.sql: development/demo seed. Not official data; rows are marked UJI.
 --
--- MUST run AFTER the volcano data exists: gate.volcano_code REFERENCES volcano(code),
--- and gate_check.zone_id REFERENCES reco_zone(id) (panduan-peran A3).
+-- Run after the volcano data exists: gate.volcano_code REFERENCES volcano(code) and
+-- gate_check.zone_id REFERENCES reco_zone(id).
 --
--- Passwords: only Argon2id hashes live here. The plaintext is never written to the
--- repo; it is generated once and kept outside git (see docs/running-backend.md).
--- Re-runnable: everything is guarded by NOT EXISTS / ON CONFLICT.
+-- Stores Argon2id hashes only. Plaintext passwords stay outside the repository
+-- (docs/running-backend.md). Re-runnable: guarded by NOT EXISTS / ON CONFLICT.
 
 BEGIN;
 

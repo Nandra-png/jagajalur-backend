@@ -4,9 +4,9 @@
 Usage: python -I ingest_fixtures.py <fixtures_dir> <dsn>
 
 `fixtures_dir` is the archive folder: `raw/`, `manifest.json`, `manifest.csv`.
-Every snapshot keeps its ORIGINAL capture time from the manifest — never `now()` —
-so archived data renders as stale with its real date (Ketentuan Teknis 8.4).
-`jt_mark_level_fresh()` is deliberately NOT called here: this is fixtures mode.
+Each snapshot keeps the original capture time from the manifest, never now(), so
+archived data stays stale with its real date. jt_mark_level_fresh() is not called:
+this is fixtures mode.
 """
 from __future__ import annotations
 

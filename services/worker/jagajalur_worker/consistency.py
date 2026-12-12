@@ -1,7 +1,7 @@
-"""Consistency check: the level we display must equal the level in the payload.
+"""Compare the level in v_volcano_status with the level in the payload.
 
-A mismatch holds automatic notifications for that volcano (panduan-peran B7) and is
-recorded in consistency_check so ops/health can show it.
+Mismatches are written to consistency_check and reported by ops/health; callers use
+them to hold notifications for that volcano.
 """
 from __future__ import annotations
 

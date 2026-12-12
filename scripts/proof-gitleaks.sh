@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Prove the secret scanner actually blocks a commit. Runs on a throwaway branch and
-# deletes everything afterwards. The fake token is generated at runtime so this file
-# never contains a string that gitleaks would flag.
+# Check that the secret scanner blocks a commit. Runs on a throwaway branch and
+# deletes it afterwards. The fake token is generated at runtime, so this file holds no
+# string that gitleaks would flag.
 #
 #   bash scripts/proof-gitleaks.sh
 set -uo pipefail
@@ -27,7 +27,7 @@ printf 'token = ghp_%s\n' "$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c
 git add "$FILE"
 
 if git commit -q -m "chore: proof that gitleaks blocks a secret" >/tmp/gitleaks_proof.log 2>&1; then
-  echo "FAIL gitleaks did NOT block the commit — the hook is not working"
+  echo "FAIL gitleaks did NOT block the commit: the hook is not working"
   exit 1
 fi
 

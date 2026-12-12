@@ -1,40 +1,35 @@
-# AI assistance record
+# AI use in this project
 
-Required by Ketentuan Teknis 9: every AI assistant used, and what it was used for. The team owns
-the code and must be able to explain every part of it.
+Ketentuan Teknis 9 requires listing the AI assistants used during development.
 
-## What was used
+| Assistant | Scope of use |
+|---|---|
+| Hermes Agent (agentic coding assistant) | Reading the brief bundle and drafting `docs/CONTEXT.md`; porting `load_archive.py` into `services/worker/jagajalur_worker/ingest.py`; drafting the Fastify routes and helpers; drafting `db/003_worker.sql`; the shell scripts; the worker tests; documentation. |
 
-| Assistant | Used for | Where the result landed |
-|---|---|---|
-| Hermes Agent (agentic coding assistant, Claude-based model) | reading the brief bundle in full and building `docs/CONTEXT.md`; porting `load_archive.py` into `services/worker/jagajalur_worker/ingest.py`; writing the Fastify API skeleton (routes, zod schemas, session, phone crypto, GPX guard); writing the SQL worker tables (`db/003_worker.sql`); the scripts in `scripts/`; the tests in `services/worker/tests/`; this documentation | the files in this repository |
+## What was checked
 
-## How it was used
+- Numbers quoted from the briefs were re-derived: the parser returns 39 full, 1 partial and 29
+  recommendations without distance on the 69 archived texts; both SQL suites produce output
+  identical to the reference files.
+- Every change is verified by `scripts/run-sql-tests.sh`, `scripts/smoke.sh` and
+  `scripts/check-all.sh`. Their output is kept in `docs/`.
+- No credential was shared with the assistant. Secrets stay in `.env` (git-ignored); demo
+  passwords stay outside the repository.
 
-- Every claim in `docs/CONTEXT.md` cites a brief file and section; numbers asserted by the briefs
-  were re-derived by running the shipped parser (39 full / 1 partial / 29 without distance) and the
-  shipped SQL suites (outputs identical to the reference files).
-- Nothing was accepted on the assistant's word: `scripts/run-sql-tests.sh`, `scripts/smoke.sh` and
-  `scripts/check-all.sh` are the proof, and their output is quoted in the docs.
-- Secrets never entered the assistant's context: credentials live in `.env` (git-ignored) and the
-  demo passwords in a file outside the repository. The assistant was instructed to refuse secrets
-  in chat and did so.
+## Parts the team must be able to explain
 
-## What the team must be able to explain
-
-1. `v_gate_board.needs_check` — the four conditions in the view expression.
-2. Why the decision endpoint answers 409 and what the client must do.
-3. How a recommendation sentence becomes `reco_zone_part` (radius / 45° sector / river corridor),
-   and why a recommendation without distance is stored as a zone **without** parts.
-4. Why `jt_mark_level_fresh()` is never called in fixtures mode.
-5. The phone pipeline: normalise → AES-256-GCM → HMAC, and the CHECK that forbids a phone without
+1. `v_gate_board.needs_check` and its four conditions.
+2. The 409 rule on the decision endpoint and the client behaviour it requires.
+3. How a recommendation sentence becomes `reco_zone_part` (radius, 45 degree sector, river
+   corridor), and why a recommendation without distance yields a zone with no parts.
+4. Why `jt_mark_level_fresh()` is not called in fixtures mode.
+5. The phone pipeline (normalise, AES-256-GCM, HMAC) and the CHECK that forbids a phone without
    consent.
 6. Why the worker and not the API talks to MAGMA, and the 61-minute login gate.
 7. The 1 872 calls/day budget and how the quota guard is computed.
 
-## Limits of the AI-generated parts
+## Not covered
 
-- Live MAGMA mode was never executed (credential expires 2026-12-13, quota shared); it is covered
-  by mocked tests only.
-- The GPX parser was tested with synthetic files, not with a real TNBTS route.
-- Frontend code was not written by the assistant (out of scope for role B/C).
+- Live MAGMA mode was not executed; it is covered by mocked tests.
+- The GPX parser was tested with synthetic files, not a real route from a park authority.
+- Frontend code is outside this repository.
