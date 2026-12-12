@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# End-to-end demo over HTTP, no frontend. Every step prints PASS/FAIL and the
+# script exits non-zero on the first failure.
+#
+#   bash scripts/smoke.sh
+#
+# Requires: API on 127.0.0.1:4000, database seeded, demo passwords in
+# ~/jagajalur-private/demo-credentials.txt (never in the repo).
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+API="${API:-http://127.0.0.1:4000}"
+JAR="$(mktemp)"; trap 'rm -f "$JAR"' EXIT
+CRED="$HOME/jagajalur-private/demo-credentials.txt"
+PY="$(command -v python3)"
+FAILS=0
+
+pass() { printf 'PASS  %s\n' "$1"; }
+fail() { printf 'FAIL  %s — %s\n' "$1" "$2"; FAILS=$((FAILS+1)); }
+dig()  { "$PY" -c "import json,sys;d=json.load(sys.stdin);print($1)" 2>/dev/null; }
+
+[ -f "$CRED" ] || { echo "missing $CRED (demo passwords)"; exit 2; }
+PW=$(awk -F' : ' '/uji-gerbang@contoh.test/{print $2}' "$CRED")
+[ -n "$PW" ] || { echo "no password for uji-gerbang@contoh.test in $CRED"; exit 2; }
+
+# --- 1. health + login ------------------------------------------------------
+code=$(curl -sS -o /dev/null -w '%{http_code}' "$API/healthz")
+[ "$code" = "200" ] && pass "healthz 200" || fail "healthz" "got $code"
+
+login_body=$("$PY" -c "import json,sys;print(json.dumps({'email':'uji-gerbang@contoh.test','password':sys.argv[1]}))" "$PW")
+code=$(curl -sS -c "$JAR" -o /tmp/smoke_login.json -w '%{http_code}' \
+  -H 'content-type: application/json' -d "$login_body" "$API/api/auth/login")
+[ "$code" = "200" ] && pass "login 200" || fail "login" "got $code $(cat /tmp/smoke_login.json)"
+
+code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'content-type: application/json' \
+  -d '{"email":"uji-gerbang@contoh.test","password":"definitely-wrong"}' "$API/api/auth/login")
+[ "$code" = "401" ] && pass "wrong password 401" || fail "wrong password" "got $code"
+
+code=$(curl -sS -o /dev/null -w '%{http_code}' "$API/api/gates/1/board")
+[ "$code" = "401" ] && pass "board without session 401" || fail "board without session" "got $code"
+
+# --- 2. Semeru board --------------------------------------------------------
+curl -sS -b "$JAR" -o /tmp/smoke_board.json -w '' "$API/api/gates/1/board"
+GATE_NAME=$(dig "d['gate']['name']" < /tmp/smoke_board.json)
+LEVEL=$(dig "d['gate']['level']" < /tmp/smoke_board.json)
+ZONE=$(dig "d['zona']['id']" < /tmp/smoke_board.json)
+RANGE=$(dig "','.join(f\"{float(p['from_km']):.2f}-{float(p['to_km']):.2f}\" for p in d['potongan'])" < /tmp/smoke_board.json)
+PUNYA=$(dig "str(d['rekomendasi']['punya_jarak'])" < /tmp/smoke_board.json)
+NEEDS=$(dig "str(d['perlu_diperiksa'])" < /tmp/smoke_board.json)
+[ "$RANGE" = "8.03-13.01" ] && pass "Semeru cut is km 8.03–13.01" || fail "Semeru cut" "got '$RANGE'"
+[ "$PUNYA" = "True" ] && pass "recommendation has distance" || fail "punya_jarak" "got $PUNYA"
+[ "$NEEDS" = "True" ] && pass "board needs check before a decision" || fail "needs_check" "got $NEEDS"
+
+code=$(curl -sS -o /dev/null -w '%{http_code}' -b "$JAR" "$API/api/gates/2/board")
+agung=$("$PY" -c "import json;d=json.load(open('/tmp/smoke_board.json'));print('ok')")
+curl -sS -b "$JAR" -o /tmp/smoke_agung.json "$API/api/gates/2/board"
+AGUNG_PUNYA=$(dig "str(d['rekomendasi']['punya_jarak'])" < /tmp/smoke_agung.json)
+AGUNG_CUTS=$(dig "len(d['potongan'])" < /tmp/smoke_agung.json)
+[ "$AGUNG_PUNYA" = "False" ] && pass "Agung: punya_jarak false" || fail "Agung punya_jarak" "got $AGUNG_PUNYA"
+[ "$AGUNG_CUTS" = "0" ] && pass "Agung: no trail cut" || fail "Agung cuts" "got $AGUNG_CUTS"
+
+# --- 3. decision ------------------------------------------------------------
+POI=$(dig "[p['id'] for p in d['jalur']['poi'] if p['name']=='Ranu Kumbolo'][0]" < /tmp/smoke_board.json)
+dec=$("$PY" -c "import json,sys;print(json.dumps({'zone_id':int(sys.argv[1]),'level_seen':int(sys.argv[2]),'decision':'buka_sampai','open_until_poi_id':int(sys.argv[3]),'note':'UJI smoke'}))" "$ZONE" "$LEVEL" "$POI")
+code=$(curl -sS -b "$JAR" -o /tmp/smoke_dec.json -w '%{http_code}' \
+  -H 'content-type: application/json' -d "$dec" "$API/api/gates/1/checks")
+[ "$code" = "200" ] && pass "decision buka_sampai saved" || fail "decision" "got $code $(cat /tmp/smoke_dec.json)"
+
+code=$(curl -sS -b "$JAR" -o /tmp/smoke_409.json -w '%{http_code}' \
+  -H 'content-type: application/json' \
+  -d "$("$PY" -c "import json,sys;d=json.loads(sys.argv[1]);d['zone_id']=int(d['zone_id'])+500;print(json.dumps(d))" "$dec")" \
+  "$API/api/gates/1/checks")
+[ "$code" = "409" ] && pass "decision against a non-active zone 409" || fail "409 on stale zone" "got $code $(cat /tmp/smoke_409.json)"
+
+curl -sS -b "$JAR" -o /tmp/smoke_board2.json "$API/api/gates/1/board"
+NEEDS2=$(dig "str(d['perlu_diperiksa'])" < /tmp/smoke_board2.json)
+[ "$NEEDS2" = "False" ] && pass "board no longer needs check after decision" || fail "needs_check after decision" "got $NEEDS2"
+
+# --- 4. trip with consent ---------------------------------------------------
+START=$(date +%Y-%m-%d)
+END=$(date -v+1d +%Y-%m-%d 2>/dev/null || date -d '+1 day' +%Y-%m-%d)
+trip=$("$PY" -c "import json,sys;print(json.dumps({'booking_ref':'UJI-SMOKE-1','group_size':4,'start_date':sys.argv[1],'end_date':sys.argv[2],'leader_phone':'081234567890','consent':True}))" "$START" "$END")
+code=$(curl -sS -b "$JAR" -o /tmp/smoke_trip.json -w '%{http_code}' \
+  -H 'content-type: application/json' -d "$trip" "$API/api/gates/1/trips")
+[ "$code" = "200" ] && pass "trip registered with consent" || fail "trip" "got $code $(cat /tmp/smoke_trip.json)"
+
+nobody=$("$PY" -c "import json,sys;print(json.dumps({'booking_ref':'UJI-SMOKE-2','group_size':2,'start_date':sys.argv[1],'end_date':sys.argv[2],'leader_phone':'081234567891','consent':False}))" "$START" "$END")
+code=$(curl -sS -b "$JAR" -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d "$nobody" "$API/api/gates/1/trips")
+[ "$code" = "400" ] && pass "phone without consent 400" || fail "phone without consent" "got $code"
+
+# --- 5. card ---------------------------------------------------------------
+CODE=$(dig "d['card']['code']" < /tmp/smoke_trip.json)
+curl -sS -o /tmp/smoke_card.json -D /tmp/smoke_card.hdr "$API/api/cards/$CODE"
+has_phone=$(grep -c '81234567890' /tmp/smoke_card.json || true)
+[ "$has_phone" = "0" ] && pass "card has no personal data" || fail "card PII" "phone number found"
+nostore=$(grep -ci 'cache-control: no-store' /tmp/smoke_card.hdr || true)
+[ "$nostore" -ge 1 ] && pass "card is no-store" || fail "card cache-control" "no-store missing"
+NC=$(dig "str(d['newer_available'])" < /tmp/smoke_card.json)
+[ "$NC" = "False" ] && pass "card not stale yet" || fail "card newer_available" "got $NC"
+
+# --- 6. simulation: recommendation changes while a group is on the trail ----
+export DEMO_MODE=1
+PGBIN="${PGBIN:-/opt/homebrew/opt/postgresql@18/bin}"
+WK=services/worker
+"$PY" -m jagajalur_worker.cli sim reco SMR --radius-km 8 >/tmp/smoke_sim.log 2>&1 \
+  || { ( cd "$WK" && PYTHONPATH=. ../../.venv/bin/python -m jagajalur_worker.cli sim reco SMR --radius-km 8 >/tmp/smoke_sim.log 2>&1 ); }
+grep -q "sim reco SMR" /tmp/smoke_sim.log && pass "sim reco SMR --radius-km 8" || fail "sim reco" "$(tail -2 /tmp/smoke_sim.log)"
+
+curl -sS -b "$JAR" -o /tmp/smoke_board3.json "$API/api/gates/1/board"
+NEEDS3=$(dig "str(d['perlu_diperiksa'])" < /tmp/smoke_board3.json)
+RANGE3=$(dig "','.join(f\"{float(p['from_km']):.2f}-{float(p['to_km']):.2f}\" for p in d['potongan'])" < /tmp/smoke_board3.json)
+[ "$NEEDS3" = "True" ] && pass "board needs check again after the change" || fail "needs_check after change" "got $NEEDS3"
+[ "$RANGE3" = "4.91-13.01" ] && pass "cut moved to km 4.91–13.01 with the 8 km zone" || fail "cut after change" "got '$RANGE3'"
+
+# --- 7. alert + delivery to the group --------------------------------------
+( cd "$WK" && PYTHONPATH=. ../../.venv/bin/python -m jagajalur_worker.notify >/tmp/smoke_notify.log 2>&1 )
+grep -q "simulated" /tmp/smoke_notify.log && pass "delivery queue drained (simulated send)" || fail "notify" "$(tail -2 /tmp/smoke_notify.log)"
+
+trip_deliveries=$("$PGBIN/psql" "$DATABASE_URL" -tAc \
+  "SELECT count(*) FROM delivery WHERE trip_id IS NOT NULL AND status='sent'" | tr -d ' ')
+[ "${trip_deliveries:-0}" -ge 1 ] && pass "group delivery queued and sent ($trip_deliveries)" || fail "group delivery" "got $trip_deliveries"
+
+sim_alerts=$("$PGBIN/psql" "$DATABASE_URL" -tAc \
+  "SELECT count(*) FROM alert a JOIN event e ON e.id=a.event_id WHERE e.simulated" | tr -d ' ')
+[ "${sim_alerts:-0}" -ge 1 ] && pass "alert rows exist for the simulated change" || fail "alerts" "got $sim_alerts"
+
+# --- 8. acknowledgment: GET must not change anything, POST records it ------
+ACKCODE=$("$PGBIN/psql" "$DATABASE_URL" -tAc \
+  "SELECT ack_code FROM delivery WHERE trip_id IS NOT NULL AND status='sent' LIMIT 1" | tr -d ' ')
+before=$("$PGBIN/psql" "$DATABASE_URL" -tAc "SELECT status FROM delivery WHERE ack_code='$ACKCODE'" | tr -d ' ')
+curl -sS -o /dev/null "$API/api/ack/$ACKCODE"
+after=$(curl -sS -o /dev/null -w '%{http_code}' "$API/api/ack/$ACKCODE")
+mid=$("$PGBIN/psql" "$DATABASE_URL" -tAc "SELECT status FROM delivery WHERE ack_code='$ACKCODE'" | tr -d ' ')
+[ "$before" = "$mid" ] && pass "GET /ack/{code} changed nothing" || fail "GET ack side effect" "$before -> $mid"
+[ "$after" = "200" ] && pass "GET /ack/{code} 200" || fail "GET ack" "got $after"
+
+code=$(curl -sS -X POST -o /tmp/smoke_ack.json -w '%{http_code}' "$API/api/ack/$ACKCODE")
+acked=$("$PGBIN/psql" "$DATABASE_URL" -tAc "SELECT status FROM delivery WHERE ack_code='$ACKCODE'" | tr -d ' ')
+[ "$code" = "200" ] && [ "$acked" = "acked" ] && pass "POST /ack recorded the confirmation" \
+  || fail "POST ack" "http $code, status $acked"
+
+# --- 9. reset returns to the official zone ---------------------------------
+( cd "$WK" && PYTHONPATH=. ../../.venv/bin/python -m jagajalur_worker.cli sim reset >/tmp/smoke_reset.log 2>&1 )
+grep -q "sim reset" /tmp/smoke_reset.log && pass "sim reset ran" || fail "sim reset" "$(tail -2 /tmp/smoke_reset.log)"
+left=$("$PGBIN/psql" "$DATABASE_URL" -tAc "SELECT count(*) FROM event WHERE simulated" | tr -d ' ')
+[ "${left:-1}" = "0" ] && pass "no simulated event left behind" || fail "sim reset leftovers" "got $left"
+curl -sS -b "$JAR" -o /tmp/smoke_board4.json "$API/api/gates/1/board"
+OFFICIAL=$(dig "d['rekomendasi']['noticenumber']" < /tmp/smoke_board4.json)
+[ "$OFFICIAL" != "209912121200" ] && [ -n "$OFFICIAL" ] && pass "official recommendation restored ($OFFICIAL)" \
+  || fail "official zone restored" "got '$OFFICIAL'"
+echo
+if [ "$FAILS" -eq 0 ]; then
+  echo "smoke.sh: all steps passed"
+  exit 0
+fi
+echo "smoke.sh: $FAILS step(s) failed"
+exit 1
