@@ -75,11 +75,15 @@ else
 fi
 
 step "7. listeners bound to localhost only"
-listeners=$("$PGBIN/psql" "$DATABASE_URL" -tAc "SELECT inet_server_addr()" | tr -d ' ')
-if lsof -nP -iTCP:5432 -sTCP:LISTEN 2>/dev/null | grep -qv '127.0.0.1\|\[::1\]'; then
-  fail "postgres listener" "$(lsof -nP -iTCP:5432 -sTCP:LISTEN | tail -2)"
+if lsof -nP -iTCP:5432 -sTCP:LISTEN 2>/dev/null | grep -E 'TCP' | grep -Evq '127\.0\.0\.1|\[::1\]|\[::ffff:127'; then
+  fail "postgres listener" "$(lsof -nP -iTCP:5432 -sTCP:LISTEN | grep -E 'TCP' | tail -2)"
 else
   pass "postgres listens on loopback only"
+fi
+if lsof -nP -iTCP:4000 -sTCP:LISTEN 2>/dev/null | grep -E 'TCP' | grep -Evq '127\.0\.0\.1|\[::1\]'; then
+  fail "api listener" "API is bound to a non-loopback address"
+else
+  pass "api listens on loopback only (or is not running)"
 fi
 
 echo
