@@ -26,9 +26,14 @@ JagaJalur does not decide, does not forecast, and is **not** an official PVMBG w
 ## Quick start (macOS, Linux or Windows)
 
 **Panitia / demo: `docs/CARA-MENJALANKAN.md`.**
-Klik dua kali `START-JAGAJALUR.bat` (Windows) atau `START-JAGAJALUR.command`
-(macOS). Keduanya meng-clone dua repo, mengisi database, menyalakan API dan
-aplikasi, lalu mencetak alamat serta akun login.
+Cara paling singkat: clone repo pintu-masuk
+<https://github.com/firjaabiyu/starterJagaJalur>, lalu klik dua kali
+`START-JAGAJALUR.bat` (Windows) atau `START-JAGAJALUR.command` (macOS). Berkas itu
+meng-clone kedua repo, mengisi database, menyalakan API dan aplikasi, lalu mencetak
+alamat serta akun login.
+
+Berkas yang sama juga ada di repo ini (`START-JAGAJALUR.bat` dan
+`START-JAGAJALUR.command`) untuk dipakai setelah backend sudah di-clone.
 
 Untuk pengembang, step-by-step dengan penjelasan setiap file dan catatan untuk AI
 agent: **`docs/setup-and-running.md`**.
