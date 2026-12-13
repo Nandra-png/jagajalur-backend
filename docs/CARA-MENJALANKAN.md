@@ -41,6 +41,19 @@ sudo apt install postgresql-18 postgresql-18-postgis-3 python3.12 python3.12-ven
 3. Python 3.12: <https://python.org>
 4. PostgreSQL 18 + PostGIS: <https://www.postgresql.org/download/windows/>
 
+Atau satu blok di PowerShell sebagai Administrator:
+
+```powershell
+winget install Git.Git
+winget install OpenJS.NodeJS.LTS
+winget install Python.Python.3.12
+winget install PostgreSQL.PostgreSQL.18
+```
+
+PostGIS tidak termasuk di paket PostgreSQL. Jalankan **Application Stack Builder**
+dari Start Menu, pilih PostgreSQL 18, centang PostGIS 3.x. Lalu tutup dan buka lagi
+Git Bash supaya `psql` dan `python` terbaca.
+
 Alternatif Windows: WSL 2 (`wsl --install`), lalu ikuti langkah Linux di dalam WSL.
 
 ---
