@@ -162,8 +162,17 @@ else
   ok ".env already exists (left untouched)"
 fi
 
-bash scripts/db-setup.sh >/dev/null 2>&1 && ok "role and database ready" \
-  || warn "db-setup.sh reported a problem; continuing, the reset below will say more"
+# db-setup.sh is not idempotent: it reapplies 001_jagatitik.sql, which fails with
+# "function jt_code already exists" once the schema is there. So it runs only when
+# the database cannot be reached, and a healthy database is not reported as a problem.
+DBURL_SETUP=$(grep -E '^DATABASE_URL=' "$BACKEND_DIR/.env" | cut -d= -f2-)
+if "$PGBIN/psql" "$DBURL_SETUP" -c 'select 1' >/dev/null 2>&1; then
+  ok "database already exists"
+else
+  info "creating the role, the database and PostGIS"
+  bash scripts/db-setup.sh >/dev/null 2>&1 || die "db-setup.sh failed. Run it by hand to see why."
+  ok "role and database ready"
+fi
 
 info "loading schema, fixtures and seed"
 if bash scripts/db-reset.sh --yes >/dev/null 2>&1; then
