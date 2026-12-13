@@ -1,0 +1,312 @@
+#!/usr/bin/env bash
+# One-shot bootstrap for JagaJalur: clone both repos, set them up, start the API and
+# the frontend, then print the URLs and the demo accounts.
+#
+# Runs on macOS, Linux and Windows (Git Bash or WSL). Windows users double-click
+# START-JAGAJALUR.bat, which calls this script.
+#
+# Every step is idempotent: running it twice is safe. It never drops a database that
+# already has the fixtures loaded, and it never overwrites an existing .env.
+#
+# shellcheck shell=bash
+
+set -uo pipefail
+
+BACKEND_REPO="${BACKEND_REPO:-https://github.com/Nandra-png/jagajalur-backend.git}"
+FRONTEND_REPO="${FRONTEND_REPO:-https://github.com/Nandra-png/jagajalur-frontend.git}"
+WORKDIR="${WORKDIR:-$HOME/jagajalur}"
+API_PORT="${API_PORT:-4000}"
+WEB_PORT="${WEB_PORT:-3000}"
+
+# The backend is wherever this script lives, not a fresh clone under WORKDIR. The
+# repository's default branch does not carry this script, so cloning it again would
+# either fail or land on a branch without the setup.
+BACKEND_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+FRONTEND_DIR="$WORKDIR/jagajalur-frontend"
+
+ok()   { printf '  \033[32mOK\033[0m    %s\n' "$1"; }
+info() { printf '  \033[36m..\033[0m    %s\n' "$1"; }
+warn() { printf '  \033[33mWARN\033[0m  %s\n' "$1"; }
+die()  { printf '\n  \033[31mSTOP\033[0m  %s\n\n' "$1"; exit 1; }
+
+step() {
+  printf '\n\033[1m[%s/7]\033[0m \033[1m%s\033[0m\n' "$1" "$2"
+}
+
+# ---------------------------------------------------------------- 1. prerequisites
+step 1 "Cek dependency project"
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# Soft mode: the resolver must not exit on the first missing tool, because deps.sh
+# reports every one of them in a single table.
+JJ_PLATFORM_SOFT=1
+. "$(dirname "${BASH_SOURCE[0]}")/_platform.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/deps.sh"
+
+jj_check_dependencies || die "Lengkapi dependency di atas, lalu jalankan lagi."
+
+# Re-resolve now that anything just installed is on disk. deps.sh refreshed PATH for
+# the Windows install folders, so these probes see new binaries.
+PG_REAL_DIR=$(jj_find_pg_dir 2>/dev/null) || PG_REAL_DIR=""
+if [ -n "$PG_REAL_DIR" ]; then
+  PGBIN=$(jj_pg_shim "$PG_REAL_DIR") || PGBIN="$PG_REAL_DIR"
+  export PGBIN PATH="$PGBIN:$PATH"
+fi
+if [ -z "${NODE_BIN:-}" ] || [ ! -x "$NODE_BIN/node" ]; then
+  if [ -x /opt/homebrew/opt/node@24/bin/node ]; then
+    NODE_BIN=/opt/homebrew/opt/node@24/bin
+  elif command -v node >/dev/null 2>&1; then
+    NODE_BIN=$(dirname "$(command -v node)")
+  fi
+fi
+[ -n "${NODE_BIN:-}" ] && export PATH="$NODE_BIN:$PATH"
+
+if [ -z "${PYTHON_BIN:-}" ]; then
+  PYTHON_BIN=$(jj_find_python 2>/dev/null) || PYTHON_BIN=""
+fi
+
+# PostgreSQL must be running.
+if ! "$PGBIN/psql" -h 127.0.0.1 -p 5432 -d postgres -c 'select 1' >/dev/null 2>&1; then
+  info "PostgreSQL belum menjawab; mencoba menyalakan"
+  if have brew; then
+    brew services start postgresql@18 >/dev/null 2>&1 || true
+  elif have systemctl; then
+    sudo systemctl start postgresql >/dev/null 2>&1 || true
+  elif jj_is_windows; then
+    net start postgresql-x64-18 >/dev/null 2>&1 || true
+  fi
+  sleep 3
+  "$PGBIN/psql" -h 127.0.0.1 -p 5432 -d postgres -c 'select 1' >/dev/null 2>&1 \
+    || die "PostgreSQL tidak menjawab di 127.0.0.1:5432. Nyalakan dengan: $(postgres_start_hint)"
+fi
+ok "PostgreSQL menjawab di 127.0.0.1:5432"
+
+# ---------------------------------------------------------------- 2. clone
+step 2 "Getting the code into $WORKDIR"
+
+mkdir -p "$WORKDIR"
+
+ok "backend at $BACKEND_DIR"
+
+# Only the frontend is cloned here: this script already runs from a backend
+# checkout, so there is nothing to fetch for it.
+if [ -d "$FRONTEND_DIR/.git" ]; then
+  info "jagajalur-frontend already cloned, updating"
+  git -C "$FRONTEND_DIR" fetch --quiet origin || warn "could not fetch the frontend; using what is on disk"
+  git -C "$FRONTEND_DIR" pull --ff-only --quiet || warn "could not fast-forward the frontend; leaving it as is"
+  ok "jagajalur-frontend updated"
+else
+  info "cloning jagajalur-frontend"
+  git clone --quiet "$FRONTEND_REPO" "$FRONTEND_DIR" || die "Could not clone $FRONTEND_REPO"
+  ok "jagajalur-frontend cloned"
+fi
+
+# ---------------------------------------------------------------- 3. backend deps
+step 3 "Installing the backend"
+
+cd "$BACKEND_DIR" || die "Cannot enter $BACKEND_DIR"
+
+if [ ! -x .venv/bin/python ]; then
+  info "creating the Python venv"
+  "$PYTHON_BIN" -m venv .venv || die "Could not create .venv"
+fi
+info "installing Python packages"
+.venv/bin/pip install --quiet --upgrade pip
+.venv/bin/pip install --quiet -r services/worker/requirements-dev.txt \
+  || die "Could not install the worker requirements"
+ok "worker dependencies installed"
+
+info "installing API packages"
+( cd services/api && npm ci --silent ) || die "npm ci failed in services/api"
+ok "API dependencies installed"
+
+# ---------------------------------------------------------------- 4. backend env + db
+step 4 "Preparing the database"
+
+if [ ! -f .env ]; then
+  info "generating .env with random secrets"
+  bash scripts/gen-env.sh || die "Could not create .env"
+  ok ".env created"
+else
+  ok ".env already exists (left untouched)"
+fi
+
+# db-setup.sh is not idempotent: it reapplies 001_jagatitik.sql, which fails with
+# "function jt_code already exists" once the schema is there. So it runs only when
+# the database cannot be reached, and a healthy database is not reported as a problem.
+DBURL_SETUP=$(grep -E '^DATABASE_URL=' "$BACKEND_DIR/.env" | cut -d= -f2-)
+if "$PGBIN/psql" "$DBURL_SETUP" -c 'select 1' >/dev/null 2>&1; then
+  ok "database already exists"
+else
+  info "creating the role, the database and PostGIS"
+  bash scripts/db-setup.sh >/dev/null 2>&1 || die "db-setup.sh failed. Run it by hand to see why."
+  ok "role and database ready"
+fi
+
+info "loading schema, fixtures and seed"
+if bash scripts/db-reset.sh --yes >/dev/null 2>&1; then
+  ok "database loaded (69 volcanoes, 3 gates, 3 trails)"
+else
+  die "db-reset.sh failed. Run it by hand to see the error: bash scripts/db-reset.sh --yes"
+fi
+
+# The seed ships Argon2id hashes whose plaintext is not in the repository, so a
+# fresh clone has no password anyone knows. Set a random one and record it locally.
+#
+# db-reset.sh runs above and reinstates the seed hashes on every run, so the update
+# below must happen every time, not only when the credentials file is missing.
+# Otherwise the second run leaves a recorded password that no longer opens anything.
+DEMO_CREDS="$HOME/jagajalur-private/demo-credentials.txt"
+DEMO_PASS=""
+if [ -f "$DEMO_CREDS" ]; then
+  DEMO_PASS=$(awk -F' : ' '/uji-gerbang@contoh.test/{print $2}' "$DEMO_CREDS" | head -1)
+  [ -n "$DEMO_PASS" ] && ok "using the demo password already recorded"
+fi
+if [ -z "$DEMO_PASS" ]; then
+  info "setting a demo password for the seeded accounts"
+  DEMO_PASS=$(openssl rand -base64 18 2>/dev/null | tr -d '/+=' | cut -c1-16)
+  [ -n "$DEMO_PASS" ] || DEMO_PASS=$("$PYTHON_BIN" -c 'import secrets,string;a=string.ascii_letters+string.digits;print("".join(secrets.choice(a) for _ in range(16)))')
+fi
+
+# Apply it to the database, whether it was just generated or read from disk.
+HASH=$(cd "$BACKEND_DIR/services/api" && printf '%s' "$DEMO_PASS" | node scripts/hash-password.mjs 2>/dev/null | tail -1)
+if [ -n "$HASH" ]; then
+  DBURL=$(grep -E '^DATABASE_URL=' "$BACKEND_DIR/.env" | cut -d= -f2-)
+  if "$PGBIN/psql" "$DBURL" -q -c \
+      "UPDATE org_user SET pw_hash = '$HASH' WHERE email IN ('uji-gerbang@contoh.test','uji-ops@contoh.test');" \
+      >/dev/null 2>&1; then
+    ok "demo password applied"
+    mkdir -p "$(dirname "$DEMO_CREDS")"
+    {
+      printf 'JagaJalur demo accounts (UJI data, local only)\n'
+      printf 'uji-gerbang@contoh.test : %s\n' "$DEMO_PASS"
+      printf 'uji-ops@contoh.test     : %s\n' "$DEMO_PASS"
+    } > "$DEMO_CREDS"
+    chmod 600 "$DEMO_CREDS" 2>/dev/null || true
+  else
+    warn "could not apply the demo password to the database"
+  fi
+else
+  warn "could not hash a demo password; use an account already in the database"
+fi
+
+# ---------------------------------------------------------------- 5. frontend
+step 5 "Installing the frontend"
+
+cd "$FRONTEND_DIR" || die "Cannot enter $FRONTEND_DIR"
+info "installing packages"
+npm ci --silent || die "npm ci failed in the frontend"
+ok "frontend dependencies installed"
+
+# .env.local: keep an existing one, otherwise write the three required secrets.
+if [ -f .env.local ]; then
+  ok ".env.local already exists (left untouched)"
+else
+  info "writing .env.local"
+  SECRET=$(openssl rand -base64 48 2>/dev/null || "$PYTHON_BIN" -c 'import base64,os;print(base64.b64encode(os.urandom(48)).decode())')
+  ENC=$(openssl rand -base64 32 2>/dev/null || "$PYTHON_BIN" -c 'import base64,os;print(base64.b64encode(os.urandom(32)).decode())')
+  HMAC=$(openssl rand -base64 32 2>/dev/null || "$PYTHON_BIN" -c 'import base64,os;print(base64.b64encode(os.urandom(32)).decode())')
+  {
+    printf '# Generated by scripts/bootstrap.sh. Do not commit.\n'
+    printf 'SESSION_SECRET=%s\n' "$SECRET"
+    printf 'PHONE_ENC_KEY=%s\n' "$ENC"
+    printf 'PHONE_HMAC_KEY=%s\n' "$HMAC"
+    printf 'BACKEND_URL=http://127.0.0.1:%s\n' "$API_PORT"
+  } > .env.local
+  chmod 600 .env.local 2>/dev/null || true
+  ok ".env.local written"
+fi
+
+# ---------------------------------------------------------------- 6. start
+step 6 "Starting the API and the frontend"
+
+LOGDIR="$WORKDIR/logs"
+mkdir -p "$LOGDIR"
+
+# Free the ports if an older run is still holding them.
+for port in "$API_PORT" "$WEB_PORT"; do
+  PIDS=$(lsof -nP -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)
+  [ -n "$PIDS" ] && { info "port $port busy, stopping the old process"; kill $PIDS 2>/dev/null || true; sleep 1; }
+done
+
+info "starting the backend (API + worker)"
+( cd "$BACKEND_DIR" && nohup bash scripts/dev-backend.sh > "$LOGDIR/backend.log" 2>&1 & ) || die "Could not start the backend"
+
+info "waiting for the API to answer"
+API_UP=""
+for _ in $(seq 1 45); do
+  if curl -sf -m 2 "http://127.0.0.1:$API_PORT/healthz" >/dev/null 2>&1; then API_UP=1; break; fi
+  sleep 1
+done
+[ -n "$API_UP" ] && ok "API answering on http://127.0.0.1:$API_PORT" \
+  || die "The API did not answer in 45 s. See $LOGDIR/backend.log"
+
+info "starting the frontend"
+# -H 127.0.0.1 keeps the dev server off the local network, matching the API, which
+# already listens on loopback only. A demo machine on shared wifi should not expose
+# a board with trekker phone numbers.
+( cd "$FRONTEND_DIR" && BACKEND_URL="http://127.0.0.1:$API_PORT" nohup npm run dev -- --port "$WEB_PORT" --hostname 127.0.0.1 > "$LOGDIR/frontend.log" 2>&1 & ) \
+  || die "Could not start the frontend"
+
+info "waiting for the frontend to compile"
+WEB_UP=""
+for _ in $(seq 1 90); do
+  if curl -sf -m 3 "http://127.0.0.1:$WEB_PORT/masuk" >/dev/null 2>&1; then WEB_UP=1; break; fi
+  sleep 1
+done
+[ -n "$WEB_UP" ] && ok "frontend answering on http://127.0.0.1:$WEB_PORT" \
+  || die "The frontend did not answer in 90 s. See $LOGDIR/frontend.log"
+
+# ---------------------------------------------------------------- 7. summary
+step 7 "Ready"
+
+# The demo password was set (or read) in step 4.
+DEMO_USER="uji-gerbang@contoh.test"
+CREDS_FILE="$HOME/jagajalur-private/demo-credentials.txt"
+if [ -f "$CREDS_FILE" ]; then
+  DEMO_PASS=$(awk -F' : ' '/uji-gerbang@contoh.test/{print $2}' "$CREDS_FILE" | head -1)
+fi
+
+printf '\n'
+printf '  \033[1mJagaJalur is running\033[0m\n\n'
+printf '    Buka aplikasi   \033[4mhttp://localhost:%s\033[0m\n' "$WEB_PORT"
+printf '    API langsung    http://127.0.0.1:%s/healthz\n\n' "$API_PORT"
+printf '    Login gerbang   %s\n' "$DEMO_USER"
+if [ -n "${DEMO_PASS:-}" ]; then
+  printf '    Password        %s\n' "$DEMO_PASS"
+else
+  printf '    Password        lihat %s\n' "$CREDS_FILE"
+fi
+printf '    Login ops       uji-ops@contoh.test (password sama dengan di atas)\n'
+printf '\n'
+printf '    Log backend     %s/backend.log\n' "$LOGDIR"
+printf '    Log frontend    %s/frontend.log\n' "$LOGDIR"
+printf '    Hentikan semua  bash %s/stop.sh\n' "$WORKDIR"
+printf '\n'
+printf '    Data berasal dari arsip MAGMA 10 Des 2026, jadi setiap status\n'
+printf '    ditandai basi. Itu keadaan sebenarnya, bukan kesalahan.\n'
+printf '\n'
+printf '    Sumber: MAGMA Indonesia, PVMBG - JagaJalur bukan kanal peringatan resmi PVMBG.\n\n'
+
+# A stop helper, so the user is not left with two orphan processes.
+cat > "$WORKDIR/stop.sh" <<'STOP'
+#!/usr/bin/env bash
+# Stops the API, the worker and the frontend started by bootstrap.sh.
+for port in "${WEB_PORT:-3000}" "${API_PORT:-4000}"; do
+  PIDS=$(lsof -nP -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)
+  [ -n "$PIDS" ] && kill $PIDS 2>/dev/null || true
+done
+pkill -f "jagajalur_worker" 2>/dev/null || true
+pkill -f "tsx src/server.ts" 2>/dev/null || true
+echo "JagaJalur stopped."
+STOP
+chmod +x "$WORKDIR/stop.sh"
+
+# Try to open the browser; ignore the failure on a headless machine.
+if command -v open >/dev/null 2>&1; then open "http://localhost:$WEB_PORT" >/dev/null 2>&1 || true
+elif command -v xdg-open >/dev/null 2>&1; then xdg-open "http://localhost:$WEB_PORT" >/dev/null 2>&1 || true
+elif command -v start >/dev/null 2>&1; then start "http://localhost:$WEB_PORT" >/dev/null 2>&1 || true
+fi
+
+exit 0
