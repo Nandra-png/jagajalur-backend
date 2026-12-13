@@ -273,7 +273,10 @@ done
   || die "The API did not answer in 45 s. See $LOGDIR/backend.log"
 
 info "starting the frontend"
-( cd "$FRONTEND_DIR" && BACKEND_URL="http://127.0.0.1:$API_PORT" nohup npm run dev -- --port "$WEB_PORT" > "$LOGDIR/frontend.log" 2>&1 & ) \
+# -H 127.0.0.1 keeps the dev server off the local network, matching the API, which
+# already listens on loopback only. A demo machine on shared wifi should not expose
+# a board with trekker phone numbers.
+( cd "$FRONTEND_DIR" && BACKEND_URL="http://127.0.0.1:$API_PORT" nohup npm run dev -- --port "$WEB_PORT" --hostname 127.0.0.1 > "$LOGDIR/frontend.log" 2>&1 & ) \
   || die "Could not start the frontend"
 
 info "waiting for the frontend to compile"

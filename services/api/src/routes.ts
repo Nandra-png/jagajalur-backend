@@ -116,7 +116,17 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
       `INSERT INTO audit_log(actor_id, action, target, detail) VALUES ($1,'auth.login',$2,'{}'::jsonb)`,
       [row.id, row.email],
     );
-    return { user: { email: row.email, role: row.role, org_id: Number(row.org_id) } };
+    // The organiser's own name belongs on the board header; without it the screen
+    // shows a signed-in account with no organisation.
+    const org = await db.query<{ name: string }>(`SELECT name FROM org WHERE id = $1`, [row.org_id]);
+    return {
+      user: {
+        email: row.email,
+        role: row.role,
+        org_id: Number(row.org_id),
+        org_name: org.rows[0]?.name ?? null,
+      },
+    };
   });
 
   app.post("/api/auth/logout", async (req, reply) => {
