@@ -55,7 +55,8 @@ Alternatif Windows: WSL 2 (`wsl --install`), lalu ikuti langkah Linux di dalam W
 Keduanya menjalankan `scripts/bootstrap.sh`, yang melakukan tujuh langkah:
 
 1. memeriksa Git, Node, Python, PostgreSQL, dan menyalakan PostgreSQL bila mati
-2. meng-clone `jagajalur-backend` dan `jagajalur-frontend` ke `~/jagajalur`
+2. meng-clone `jagajalur-backend` (branch `nimoja`) dan `jagajalur-frontend` ke
+   `~/jagajalur` — branch `nimoja` dipakai karena skrip setup ada di sana
 3. memasang dependency backend (venv Python + `npm ci` di `services/api`)
 4. membuat `.env` berisi kunci acak, lalu mengisi database (69 gunung, 48 potongan
    zona, 114 kejadian, 3 gerbang, 3 jalur)

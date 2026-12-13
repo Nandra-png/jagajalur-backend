@@ -20,6 +20,8 @@ echo.
 set "WORKDIR=%USERPROFILE%\jagajalur"
 set "BACKEND_DIR=%WORKDIR%\jagajalur-backend"
 set "BACKEND_REPO=https://github.com/Nandra-png/jagajalur-backend.git"
+REM The setup script lives on this branch, not on the repository default.
+set "BACKEND_BRANCH=nimoja"
 
 REM ---------------------------------------------------------------- find bash
 set "BASH="
@@ -56,7 +58,7 @@ if not exist "%WORKDIR%" mkdir "%WORKDIR%"
 
 if not exist "%BACKEND_DIR%\.git" (
   echo   Mengambil repository backend...
-  git clone "%BACKEND_REPO%" "%BACKEND_DIR%"
+  git clone --branch "%BACKEND_BRANCH%" "%BACKEND_REPO%" "%BACKEND_DIR%"
   if errorlevel 1 (
     echo.
     echo   Gagal clone. Periksa koneksi internet dan pastikan git terpasang.
@@ -65,7 +67,9 @@ if not exist "%BACKEND_DIR%\.git" (
     exit /b 1
   )
 ) else (
-  echo   Repository backend sudah ada, memakai yang di disk.
+  echo   Repository backend sudah ada, memperbarui...
+  git -C "%BACKEND_DIR%" checkout "%BACKEND_BRANCH%" 2>nul
+  git -C "%BACKEND_DIR%" pull --ff-only
 )
 
 REM Git Bash and WSL both want forward slashes.

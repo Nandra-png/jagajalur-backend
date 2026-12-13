@@ -18,7 +18,10 @@ WORKDIR="${WORKDIR:-$HOME/jagajalur}"
 API_PORT="${API_PORT:-4000}"
 WEB_PORT="${WEB_PORT:-3000}"
 
-BACKEND_DIR="$WORKDIR/jagajalur-backend"
+# The backend is wherever this script lives, not a fresh clone under WORKDIR. The
+# repository's default branch does not carry this script, so cloning it again would
+# either fail or land on a branch without the setup.
+BACKEND_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FRONTEND_DIR="$WORKDIR/jagajalur-frontend"
 
 ok()   { printf '  \033[32mOK\033[0m    %s\n' "$1"; }
@@ -114,22 +117,20 @@ step 2 "Getting the code into $WORKDIR"
 
 mkdir -p "$WORKDIR"
 
-clone_or_pull() {
-  local repo=$1 dir=$2 name=$3
-  if [ -d "$dir/.git" ]; then
-    info "$name already cloned, updating"
-    git -C "$dir" fetch --quiet origin || warn "could not fetch $name; using what is on disk"
-    git -C "$dir" pull --ff-only --quiet || warn "could not fast-forward $name; leaving it as is"
-    ok "$name updated"
-  else
-    info "cloning $name"
-    git clone --quiet "$repo" "$dir" || die "Could not clone $repo"
-    ok "$name cloned"
-  fi
-}
+ok "backend at $BACKEND_DIR"
 
-clone_or_pull "$BACKEND_REPO" "$BACKEND_DIR" "jagajalur-backend"
-clone_or_pull "$FRONTEND_REPO" "$FRONTEND_DIR" "jagajalur-frontend"
+# Only the frontend is cloned here: this script already runs from a backend
+# checkout, so there is nothing to fetch for it.
+if [ -d "$FRONTEND_DIR/.git" ]; then
+  info "jagajalur-frontend already cloned, updating"
+  git -C "$FRONTEND_DIR" fetch --quiet origin || warn "could not fetch the frontend; using what is on disk"
+  git -C "$FRONTEND_DIR" pull --ff-only --quiet || warn "could not fast-forward the frontend; leaving it as is"
+  ok "jagajalur-frontend updated"
+else
+  info "cloning jagajalur-frontend"
+  git clone --quiet "$FRONTEND_REPO" "$FRONTEND_DIR" || die "Could not clone $FRONTEND_REPO"
+  ok "jagajalur-frontend cloned"
+fi
 
 # ---------------------------------------------------------------- 3. backend deps
 step 3 "Installing the backend"
