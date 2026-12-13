@@ -14,14 +14,43 @@ set -uo pipefail
 
 BACKEND_REPO="${BACKEND_REPO:-https://github.com/Nandra-png/jagajalur-backend.git}"
 FRONTEND_REPO="${FRONTEND_REPO:-https://github.com/Nandra-png/jagajalur-frontend.git}"
-WORKDIR="${WORKDIR:-$HOME/jagajalur}"
 API_PORT="${API_PORT:-4000}"
 WEB_PORT="${WEB_PORT:-3000}"
 
-# The backend is wherever this script lives, not a fresh clone under WORKDIR. The
-# repository's default branch does not carry this script, so cloning it again would
-# either fail or land on a branch without the setup.
+# The backend is wherever this script lives. That is the one folder the person
+# actually installed or unzipped, so it is used as-is instead of copied elsewhere.
 BACKEND_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Everything else lands beside it: logs, stop.sh and, when it has to be downloaded,
+# the frontend. Nothing is written to a hidden directory of its own choosing.
+WORKDIR="${WORKDIR:-$(dirname "$BACKEND_DIR")}"
+
+# Locate the frontend before falling back to a download: the person may already have
+# the folder, from a clone or from a zip with no .git.
+jj_looks_like_frontend() {
+  [ -f "$1/package.json" ] && [ -d "$1/src/app" ]
+}
+
+jj_find_frontend() {
+  local cand
+  # 1. explicitly given
+  if [ -n "${FRONTEND_DIR:-}" ] && jj_looks_like_frontend "$FRONTEND_DIR"; then
+    printf '%s\n' "$FRONTEND_DIR"
+    return 0
+  fi
+  # 2. beside the backend, under the usual names, including "…-master" from a zip
+  for cand in \
+    "$WORKDIR/jagajalur-frontend" \
+    "$WORKDIR"/*jagajalur-frontend* \
+    "$WORKDIR"/*frontend*; do
+    if [ -d "$cand" ] && jj_looks_like_frontend "$cand"; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+FRONTEND_DIR="$(jj_find_frontend || true)"
 FRONTEND_DIR="${FRONTEND_DIR:-$WORKDIR/jagajalur-frontend}"
 
 ok()   { printf '  \033[32mOK\033[0m    %s\n' "$1"; }
@@ -82,24 +111,26 @@ if ! "$PGBIN/psql" -h 127.0.0.1 -p 5432 -d postgres -c 'select 1' >/dev/null 2>&
 fi
 ok "PostgreSQL menjawab di 127.0.0.1:5432"
 
-# ---------------------------------------------------------------- 2. clone
-step 2 "Getting the code into $WORKDIR"
+# ---------------------------------------------------------------- 2. locate
+step 2 "Memakai folder yang ada"
 
-mkdir -p "$WORKDIR"
+ok "backend  $BACKEND_DIR"
 
-ok "backend at $BACKEND_DIR"
-
-# Only the frontend is cloned here: this script already runs from a backend
-# checkout, so there is nothing to fetch for it.
-if [ -d "$FRONTEND_DIR/.git" ]; then
-  info "jagajalur-frontend already cloned, updating"
-  git -C "$FRONTEND_DIR" fetch --quiet origin || warn "could not fetch the frontend; using what is on disk"
-  git -C "$FRONTEND_DIR" pull --ff-only --quiet || warn "could not fast-forward the frontend; leaving it as is"
-  ok "jagajalur-frontend updated"
+# The frontend is used where it is. A zip from GitHub has no .git, so the presence of
+# package.json and src/app decides, not the presence of a repository.
+if jj_looks_like_frontend "$FRONTEND_DIR"; then
+  if [ -d "$FRONTEND_DIR/.git" ]; then
+    info "frontend sudah ada, memperbarui"
+    git -C "$FRONTEND_DIR" fetch --quiet origin || warn "tidak bisa menghubungi origin; memakai yang ada di disk"
+    git -C "$FRONTEND_DIR" pull --ff-only --quiet || warn "tidak bisa fast-forward; memakai yang ada di disk"
+  else
+    info "frontend sudah ada (tanpa git), dipakai apa adanya"
+  fi
+  ok "frontend $FRONTEND_DIR"
 else
-  info "cloning jagajalur-frontend"
-  git clone --quiet "$FRONTEND_REPO" "$FRONTEND_DIR" || die "Could not clone $FRONTEND_REPO"
-  ok "jagajalur-frontend cloned"
+  info "frontend belum ada, mengunduh ke $FRONTEND_DIR"
+  git clone --quiet "$FRONTEND_REPO" "$FRONTEND_DIR" || die "Gagal mengunduh $FRONTEND_REPO"
+  ok "frontend $FRONTEND_DIR"
 fi
 
 # ---------------------------------------------------------------- 3. backend deps
@@ -221,7 +252,10 @@ fi
 # ---------------------------------------------------------------- 6. start
 step 6 "Starting the API and the frontend"
 
-LOGDIR="$WORKDIR/logs"
+# Runtime files live in one subfolder so a shared directory such as Downloads or
+# Desktop does not get logs and a script dropped into it.
+RUNDIR="$WORKDIR/.jagajalur-run"
+LOGDIR="$RUNDIR"
 mkdir -p "$LOGDIR"
 
 # Free the ports if an older run is still holding them.
@@ -317,7 +351,7 @@ printf '    Folder backend  %s\n' "$BACKEND_DIR"
 printf '    Folder frontend %s\n' "$FRONTEND_DIR"
 printf '    Log backend     %s/backend.log\n' "$LOGDIR"
 printf '    Log frontend    %s/frontend.log\n' "$LOGDIR"
-printf '    Hentikan semua  bash %s/stop.sh\n' "$WORKDIR"
+printf '    Hentikan semua  bash %s/stop.sh\n' "$RUNDIR"
 printf '\n'
 printf '    Data berasal dari arsip MAGMA 10 Des 2026, jadi setiap status\n'
 printf '    ditandai basi. Itu keadaan sebenarnya, bukan kesalahan.\n'
@@ -325,7 +359,7 @@ printf '\n'
 printf '    Sumber: MAGMA Indonesia, PVMBG - JagaJalur bukan kanal peringatan resmi PVMBG.\n\n'
 
 # A stop helper, so the user is not left with two orphan processes.
-cat > "$WORKDIR/stop.sh" <<'STOP'
+cat > "$RUNDIR/stop.sh" <<'STOP'
 #!/usr/bin/env bash
 # Stops the API, the worker and the frontend started by bootstrap.sh.
 for port in "${WEB_PORT:-3000}" "${API_PORT:-4000}"; do
@@ -336,7 +370,7 @@ pkill -f "jagajalur_worker" 2>/dev/null || true
 pkill -f "tsx src/server.ts" 2>/dev/null || true
 echo "JagaJalur stopped."
 STOP
-chmod +x "$WORKDIR/stop.sh"
+chmod +x "$RUNDIR/stop.sh"
 
 # Try to open the browser; ignore the failure on a headless machine.
 if command -v open >/dev/null 2>&1; then open "http://127.0.0.1:$WEB_PORT" >/dev/null 2>&1 || true
