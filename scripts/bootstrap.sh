@@ -258,13 +258,28 @@ RUNDIR="$WORKDIR/.jagajalur-run"
 LOGDIR="$RUNDIR"
 mkdir -p "$LOGDIR"
 
-# Free the ports if an older run is still holding them.
-for port in "$API_PORT" "$WEB_PORT"; do
-  PIDS=$(lsof -nP -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)
-  [ -n "$PIDS" ] && { info "port $port busy, stopping the old process"; kill $PIDS 2>/dev/null || true; sleep 1; }
-done
+# A healthy instance is left alone only when it is this same frontend folder.
+# Restarting drops whatever page the person has open, which reads as "the server
+# connection failed"; but skipping a different copy would leave them running an old
+# build, so the folder is checked, not just the port.
+API_OK=""
+WEB_OK=""
+SAME_COPY=""
+curl -sf -m 3 "http://127.0.0.1:$API_PORT/healthz" >/dev/null 2>&1 && API_OK=1
+CODE=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$WEB_PORT/masuk" 2>/dev/null)
+[ "$CODE" = "200" ] && WEB_OK=1
+if pgrep -fl "next dev" 2>/dev/null | grep -Fq "$FRONTEND_DIR"; then SAME_COPY=1; fi
 
-info "starting the backend (API + worker)"
+if [ -n "$API_OK" ] && [ -n "$WEB_OK" ] && [ -n "$SAME_COPY" ]; then
+  ok "API dan aplikasi sudah berjalan, tidak dijalankan ulang"
+else
+  # Free only the ports that are actually in the way.
+  for port in "$API_PORT" "$WEB_PORT"; do
+    PIDS=$(lsof -nP -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)
+    [ -n "$PIDS" ] && { info "port $port dipakai proses lain, dihentikan"; kill $PIDS 2>/dev/null || true; sleep 1; }
+  done
+
+  info "starting the backend (API + worker)"
 ( cd "$BACKEND_DIR" && nohup bash scripts/dev-backend.sh > "$LOGDIR/backend.log" 2>&1 & ) || die "Could not start the backend"
 
 info "waiting for the API to answer"
@@ -305,6 +320,7 @@ for _ in $(seq 1 120); do
 done
 [ -n "$WEB_UP" ] && ok "frontend menjawab di http://127.0.0.1:$WEB_PORT" \
   || die "Frontend tidak menjawab. Lihat $LOGDIR/frontend.log"
+fi
 
 # ---------------------------------------------------------------- 7. summary
 step 7 "Ready"
@@ -351,7 +367,12 @@ printf '    Folder backend  %s\n' "$BACKEND_DIR"
 printf '    Folder frontend %s\n' "$FRONTEND_DIR"
 printf '    Log backend     %s/backend.log\n' "$LOGDIR"
 printf '    Log frontend    %s/frontend.log\n' "$LOGDIR"
-printf '    Hentikan semua  bash %s/stop.sh\n' "$RUNDIR"
+printf '\n'
+printf '    Jendela ini boleh ditutup. API dan aplikasi berjalan di latar\n'
+printf '    belakang, jadi alamat di atas tetap bisa dibuka kapan saja.\n'
+printf '\n'
+printf '    Buka lagi        bash %s/buka.sh\n' "$RUNDIR"
+printf '    Hentikan semua   bash %s/stop.sh\n' "$RUNDIR"
 printf '\n'
 printf '    Data berasal dari arsip MAGMA 10 Des 2026, jadi setiap status\n'
 printf '    ditandai basi. Itu keadaan sebenarnya, bukan kesalahan.\n'
@@ -371,6 +392,25 @@ pkill -f "tsx src/server.ts" 2>/dev/null || true
 echo "JagaJalur stopped."
 STOP
 chmod +x "$RUNDIR/stop.sh"
+
+# A one-word way to get back to the app: check it answers, then open it.
+cat > "$RUNDIR/buka.sh" <<BUKA
+#!/usr/bin/env bash
+# Opens the app, after checking that it answers. If it does not, it says so instead
+# of leaving the browser on a connection error.
+URL="http://127.0.0.1:${WEB_PORT}"
+CODE=\$(curl -s -o /dev/null -m 5 -w '%{http_code}' "\$URL/masuk" 2>/dev/null)
+if [ "\$CODE" = "200" ]; then
+  echo "Membuka \$URL"
+  if command -v open >/dev/null 2>&1; then open "\$URL"
+  elif command -v xdg-open >/dev/null 2>&1; then xdg-open "\$URL"
+  fi
+else
+  echo "Aplikasi belum menjawab di \$URL (kode \${CODE:-tidak ada})."
+  echo "Jalankan ulang setup, atau lihat $LOGDIR/frontend.log"
+fi
+BUKA
+chmod +x "$RUNDIR/buka.sh"
 
 # Try to open the browser; ignore the failure on a headless machine.
 if command -v open >/dev/null 2>&1; then open "http://127.0.0.1:$WEB_PORT" >/dev/null 2>&1 || true
