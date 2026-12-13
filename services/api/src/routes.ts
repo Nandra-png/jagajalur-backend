@@ -125,7 +125,74 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
     return { ok: true };
   });
 
+  /**
+   * Who the caller is, plus the counters the shell needs before any gate is
+   * chosen. Returns 200 with authenticated:false when there is no session, so the
+   * frontend can render the login screen without treating it as an error.
+   */
+  app.get("/api/session", async (req, reply) => {
+    reply.header("cache-control", "no-store");
+    const s = await session(req, reply);
+    if (!s.userId || !s.orgId) {
+      return { authenticated: false, user: null, gateCount: 0, pendingCount: 0 };
+    }
+
+    const org = await db.query(`SELECT name FROM org WHERE id = $1`, [s.orgId]);
+    const gates = await db.query(
+      `SELECT count(*) AS total,
+              count(*) FILTER (WHERE vb.needs_check) AS pending
+         FROM gate g JOIN v_gate_board vb ON vb.gate_id = g.id
+        WHERE g.org_id = $1`,
+      [s.orgId],
+    );
+
+    return {
+      authenticated: true,
+      user: {
+        email: s.data.email ?? null,
+        role: s.role ?? null,
+        orgName: org.rows[0]?.name ?? null,
+      },
+      gateCount: Number(gates.rows[0]?.total ?? 0),
+      pendingCount: Number(gates.rows[0]?.pending ?? 0),
+    };
+  });
+
   // ---------------------------------------------------------------- board
+  app.get("/api/gates", async (req, reply) => {
+    const s = await currentUser(req, reply);
+    const { rows } = await db.query(
+      `SELECT g.id, g.name, g.volcano_code,
+              v.name AS volcano_name, v.province,
+              vb.level, vb.is_stale, vb.needs_check,
+              (SELECT count(*) FROM v_trip_active t WHERE t.gate_id = g.id) AS active_trip_count,
+              EXISTS (SELECT 1 FROM trail tr WHERE tr.gate_id = g.id) AS has_trail
+         FROM gate g
+         JOIN volcano v ON v.code = g.volcano_code
+         JOIN v_gate_board vb ON vb.gate_id = g.id
+        WHERE g.org_id = $1
+        ORDER BY g.id`,
+      [s.orgId],
+    );
+    reply.header("cache-control", "no-store");
+    return {
+      gates: rows.map((r) => ({
+        id: Number(r.id),
+        name: r.name,
+        volcano_code: r.volcano_code,
+        volcano_name: r.volcano_name,
+        province: r.province,
+        level: Number(r.level),
+        level_label: LEVEL_LABEL[Number(r.level)] ?? `Level ${r.level}`,
+        is_stale: r.is_stale,
+        needs_check: r.needs_check,
+        active_trip_count: Number(r.active_trip_count),
+        has_trail: r.has_trail,
+      })),
+      atribusi: ATTRIBUTION,
+    };
+  });
+
   app.get("/api/gates/:id/board", async (req, reply) => {
     const s = await currentUser(req, reply);
     const gateId = z.coerce.number().int().positive().parse((req.params as { id: string }).id);
@@ -574,6 +641,37 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
   });
 
   // ----------------------------------------------------------------- ack
+  /**
+   * Whether the card still matches the gate's latest decision. The /k screen asks
+   * this so a trekker with an old card is told to re-check, without the card
+   * payload being refetched.
+   */
+  app.get("/api/cards/:code/status", async (req, reply) => {
+    const code = z.string().regex(/^[0-9A-Za-z]{10}$/).parse((req.params as { code: string }).code);
+    const { rows } = await db.query(
+      `SELECT tc.gate_check_id, tc.issued_at, gb.last_check_id, gb.active_zone_id,
+              r.noticenumber, r.tanggal, r.rekomendasi_text
+         FROM trip_card tc
+         JOIN trip t ON t.id = tc.trip_id
+         JOIN v_gate_board gb ON gb.gate_id = t.gate_id
+         LEFT JOIN reco_zone rz ON rz.id = gb.active_zone_id
+         LEFT JOIN var_report r ON r.id = rz.var_report_id
+        WHERE tc.card_code = $1
+        ORDER BY tc.issued_at DESC LIMIT 1`,
+      [code],
+    );
+    const r = rows[0];
+    if (!r) throw problem.notFound("card not found");
+    reply.header("cache-control", "no-store");
+    return {
+      noticenumber: r.noticenumber ?? "-",
+      tanggal: r.tanggal ?? null,
+      text: r.rekomendasi_text ?? "",
+      newer_available: num(r.gate_check_id) !== num(r.last_check_id),
+      issued_at: r.issued_at,
+    };
+  });
+
   app.get("/api/ack/:code", async (req, reply) => {
     const code = z.string().regex(/^[0-9A-Za-z]{10}$/).parse((req.params as { code: string }).code);
     const { rows } = await db.query(
