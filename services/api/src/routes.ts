@@ -375,6 +375,7 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
         severity: r.severity,
         created_at: r.created_at,
         simulated: r.simulated,
+        ack_code: r.ack_code ?? null,
       })),
       data_time: dataTime.rows,
       atribusi: ATTRIBUTION,
