@@ -374,6 +374,14 @@ printf '\n'
 printf '    Buka lagi        bash %s/buka.sh\n' "$RUNDIR"
 printf '    Hentikan semua   bash %s/stop.sh\n' "$RUNDIR"
 printf '\n'
+# Say plainly where the data comes from: a reviewer should not have to read .env to
+# find out whether the app is showing the archive or a live poll.
+printf '    Mode data        %s\n' "$(grep -E '^WORKER_MODE=' "$BACKEND_DIR/.env" 2>/dev/null | cut -d= -f2 | awk '{print $1}')"
+if grep -qE '^MAGMA_APP_ID=.+' "$BACKEND_DIR/.env" 2>/dev/null; then
+  printf '    Kredensial MAGMA ada di .env; mode live memakai kredensial itu.\n'
+else
+  printf '    Kredensial MAGMA belum diisi di .env; hanya arsip yang dipakai.\n'
+fi
 printf '    Data berasal dari arsip MAGMA 10 Des 2026, jadi setiap status\n'
 printf '    ditandai basi. Itu keadaan sebenarnya, bukan kesalahan.\n'
 printf '\n'
