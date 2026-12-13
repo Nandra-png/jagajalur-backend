@@ -68,6 +68,9 @@ if not exist "%BACKEND_DIR%\.git" (
   echo   Repository backend sudah ada, memakai yang di disk.
 )
 
+REM Git Bash and WSL both want forward slashes.
+set "BACKEND_POSIX=%BACKEND_DIR:\=/%"
+
 REM ---------------------------------------------------------------- run bootstrap
 echo.
 echo   Menjalankan setup. Proses ini mengunduh dependency dan mengisi database,
@@ -75,12 +78,12 @@ echo   jadi bisa makan beberapa menit pada percobaan pertama.
 echo.
 
 if defined USE_WSL (
-  REM Translate C:\Users\x\jagajalur to /mnt/c/Users/x/jagajalur for WSL.
+  REM Translate C:/Users/x/jagajalur to /mnt/c/Users/x/jagajalur for WSL.
   set "WSLPATH="
-  for /f "usebackq delims=" %%p in (`wsl.exe wslpath -a "%BACKEND_DIR%"`) do set "WSLPATH=%%p"
+  for /f "usebackq delims=" %%p in (`wsl.exe wslpath -a "%BACKEND_POSIX%"`) do set "WSLPATH=%%p"
   wsl.exe bash -lc "cd '!WSLPATH!' && bash scripts/bootstrap.sh"
 ) else (
-  "%BASH%" --login -c "cd '%BACKEND_DIR%' && bash scripts/bootstrap.sh"
+  "%BASH%" --login -c "cd '%BACKEND_POSIX%' && bash scripts/bootstrap.sh"
 )
 
 if errorlevel 1 (

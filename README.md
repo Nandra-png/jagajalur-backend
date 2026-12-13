@@ -25,8 +25,13 @@ JagaJalur does not decide, does not forecast, and is **not** an official PVMBG w
 
 ## Quick start (macOS, Linux or Windows)
 
-Step-by-step, with every file explained and notes for AI agents:
-**`docs/setup-and-running.md`**.
+**Panitia / demo: `docs/CARA-MENJALANKAN.md`.**
+Klik dua kali `START-JAGAJALUR.bat` (Windows) atau `START-JAGAJALUR.command`
+(macOS). Keduanya meng-clone dua repo, mengisi database, menyalakan API dan
+aplikasi, lalu mencetak alamat serta akun login.
+
+Untuk pengembang, step-by-step dengan penjelasan setiap file dan catatan untuk AI
+agent: **`docs/setup-and-running.md`**.
 
 macOS with Homebrew, the shortest path:
 

@@ -173,20 +173,30 @@ fi
 
 # The seed ships Argon2id hashes whose plaintext is not in the repository, so a
 # fresh clone has no password anyone knows. Set a random one and record it locally.
-DEMO_PASS=""
+#
+# db-reset.sh runs above and reinstates the seed hashes on every run, so the update
+# below must happen every time, not only when the credentials file is missing.
+# Otherwise the second run leaves a recorded password that no longer opens anything.
 DEMO_CREDS="$HOME/jagajalur-private/demo-credentials.txt"
+DEMO_PASS=""
 if [ -f "$DEMO_CREDS" ]; then
   DEMO_PASS=$(awk -F' : ' '/uji-gerbang@contoh.test/{print $2}' "$DEMO_CREDS" | head -1)
+  [ -n "$DEMO_PASS" ] && ok "using the demo password already recorded"
 fi
 if [ -z "$DEMO_PASS" ]; then
   info "setting a demo password for the seeded accounts"
   DEMO_PASS=$(openssl rand -base64 18 2>/dev/null | tr -d '/+=' | cut -c1-16)
   [ -n "$DEMO_PASS" ] || DEMO_PASS=$("$PYTHON_BIN" -c 'import secrets,string;a=string.ascii_letters+string.digits;print("".join(secrets.choice(a) for _ in range(16)))')
-  HASH=$(cd "$BACKEND_DIR/services/api" && printf '%s' "$DEMO_PASS" | node scripts/hash-password.mjs 2>/dev/null | tail -1)
-  if [ -n "$HASH" ]; then
-    "$PGBIN/psql" "$(grep -E '^DATABASE_URL=' "$BACKEND_DIR/.env" | cut -d= -f2-)" -q -c \
+fi
+
+# Apply it to the database, whether it was just generated or read from disk.
+HASH=$(cd "$BACKEND_DIR/services/api" && printf '%s' "$DEMO_PASS" | node scripts/hash-password.mjs 2>/dev/null | tail -1)
+if [ -n "$HASH" ]; then
+  DBURL=$(grep -E '^DATABASE_URL=' "$BACKEND_DIR/.env" | cut -d= -f2-)
+  if "$PGBIN/psql" "$DBURL" -q -c \
       "UPDATE org_user SET pw_hash = '$HASH' WHERE email IN ('uji-gerbang@contoh.test','uji-ops@contoh.test');" \
-      >/dev/null 2>&1 && ok "demo password set" || warn "could not set the demo password"
+      >/dev/null 2>&1; then
+    ok "demo password applied"
     mkdir -p "$(dirname "$DEMO_CREDS")"
     {
       printf 'JagaJalur demo accounts (UJI data, local only)\n'
@@ -195,10 +205,10 @@ if [ -z "$DEMO_PASS" ]; then
     } > "$DEMO_CREDS"
     chmod 600 "$DEMO_CREDS" 2>/dev/null || true
   else
-    warn "could not hash a demo password; use an existing account"
+    warn "could not apply the demo password to the database"
   fi
 else
-  ok "demo password already recorded"
+  warn "could not hash a demo password; use an account already in the database"
 fi
 
 # ---------------------------------------------------------------- 5. frontend
