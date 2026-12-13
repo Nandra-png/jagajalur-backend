@@ -246,17 +246,31 @@ info "starting the frontend"
 # -H 127.0.0.1 keeps the dev server off the local network, matching the API, which
 # already listens on loopback only. A demo machine on shared wifi should not expose
 # a board with trekker phone numbers.
+#
+# next dev moves to the next free port when the one asked for is taken, and prints
+# the new port in its log. The check below reads the port the server actually bound,
+# so a "running" line can never point at a port nobody is listening on.
 ( cd "$FRONTEND_DIR" && BACKEND_URL="http://127.0.0.1:$API_PORT" nohup npm run dev -- --port "$WEB_PORT" --hostname 127.0.0.1 > "$LOGDIR/frontend.log" 2>&1 & ) \
   || die "Could not start the frontend"
 
 info "waiting for the frontend to compile"
 WEB_UP=""
-for _ in $(seq 1 90); do
+for _ in $(seq 1 120); do
   if curl -sf -m 3 "http://127.0.0.1:$WEB_PORT/masuk" >/dev/null 2>&1; then WEB_UP=1; break; fi
+  # A different port means Next skipped ahead; follow it rather than lie.
+  ACTUAL_PORT=$(sed -n 's/.*localhost:\([0-9]\{2,5\}\).*/\1/p' "$LOGDIR/frontend.log" 2>/dev/null | tail -1)
+  if [ -n "$ACTUAL_PORT" ] && [ "$ACTUAL_PORT" != "$WEB_PORT" ]; then
+    if curl -sf -m 3 "http://127.0.0.1:$ACTUAL_PORT/masuk" >/dev/null 2>&1; then
+      warn "port $WEB_PORT sudah dipakai; frontend memakai port $ACTUAL_PORT"
+      WEB_PORT="$ACTUAL_PORT"
+      WEB_UP=1
+      break
+    fi
+  fi
   sleep 1
 done
-[ -n "$WEB_UP" ] && ok "frontend answering on http://127.0.0.1:$WEB_PORT" \
-  || die "The frontend did not answer in 90 s. See $LOGDIR/frontend.log"
+[ -n "$WEB_UP" ] && ok "frontend menjawab di http://127.0.0.1:$WEB_PORT" \
+  || die "Frontend tidak menjawab. Lihat $LOGDIR/frontend.log"
 
 # ---------------------------------------------------------------- 7. summary
 step 7 "Ready"

@@ -68,6 +68,24 @@ await registerRoutes(app, { db, env, limiter: new RateLimiter() });
 
 app.get("/healthz", async () => ({ ok: true, mode: process.env.WORKER_MODE ?? "fixtures" }));
 
+// Opening the API address in a browser is a normal thing to do after setup. Answer
+// with what this service is and where the app lives, instead of "Route GET:/ not found".
+app.get("/", async (_req, reply) => {
+  reply.header("content-type", "text/html; charset=utf-8");
+  return `<!doctype html><html lang="id"><head><meta charset="utf-8">
+<title>JagaJalur API</title>
+<style>body{font:16px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:48px 24px;background:#0F1B21;color:#E8EEF1}
+main{max-width:640px;margin:0 auto}a{color:#5FC8CF}code{background:#16262E;padding:2px 6px;border-radius:4px}
+h1{font-size:22px;margin:0 0 4px}p{margin:12px 0}</style></head><body><main>
+<h1>JagaJalur API</h1>
+<p>Layanan ini berjalan. Ini API, bukan aplikasi yang dibuka di browser.</p>
+<p>Buka aplikasinya di <a href="http://localhost:3000">http://localhost:3000</a></p>
+<p>Pemeriksaan cepat: <a href="/healthz">/healthz</a></p>
+<p style="opacity:.7;font-size:14px;margin-top:32px">Sumber: MAGMA Indonesia, PVMBG.
+JagaJalur bukan kanal peringatan resmi PVMBG.</p>
+</main></body></html>`;
+});
+
 const close = async (signal: string): Promise<void> => {
   app.log.info({ signal }, "shutting down");
   await app.close();
