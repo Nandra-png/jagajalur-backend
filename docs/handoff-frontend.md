@@ -51,7 +51,9 @@ CORS, no credentials in URLs. CORS stays **off** unless `ALLOWED_ORIGINS` lists 
 `GET /api/gates/:id/board` returns everything in one call:
 
 ```
-gate            id, name, volcano_code, level, level_label, is_stale, data_fetched_at
+gate            id, name, short_name, volcano_code, level, level_label, is_stale,
+                data_fetched_at, emergency_contact, gate_point[lon,lat],
+                volcano { name, province, regency, elevation_m, point[lon,lat] }
 rekomendasi     text (verbatim), noticenumber, tanggal, punya_jarak
 zona            GeoJSON MultiPolygon
 jalur           GeoJSON LineString + poi[] with km
@@ -63,6 +65,10 @@ alert_belum_konfirmasi[]  id, severity, created_at, simulated
 data_time[]     per route, last_ok_at
 atribusi        the exact attribution line
 ```
+
+`gate.volcano.point` is the summit the zone is measured from; do not infer it from
+the trail's last vertex. `gate.emergency_contact` is the manager's own number and
+is frozen into the Trip Card at issue time.
 
 Rules for this screen:
 
@@ -123,8 +129,12 @@ team has reported this privately to the committee. Prefer not embedding them in 
 
 1. No continuous live MAGMA polling in the demo: `WORKER_MODE=fixtures`. `db-reset.sh` loads only
    the archive of 10 Dec 2026 (`fixtures/magma`), so after a reset every status is shown as stale
-   with that date. A one-off live check was done on 12 Dec on one laptop; that snapshot is not in
-   the repository. The live code path is mock-tested.
+   with that date.
+   A one-off live check was done on 12 Dec on one laptop; that snapshot is not in the repository.
+   The live path is now exercised for real: `bash scripts/probe-magma.sh` performs one login plus
+   volcano/list and volcano/var. It was run on 13 Dec 2026 and returned 69 volcanoes with
+   `marked_fresh: 69`. Remember the 61-minute login gap, and that MAGMA may issue tokens with
+   `days_remaining: 0`; the client re-checks the stored `expired_at` before reusing a token.
 2. No real SMS or push: deliveries are marked `provider_msg_id = 'simulated'` when no gateway is
    configured. The UI should say "terkirim (simulasi)".
 3. No `/api/impact` chart beyond raw counters (P1).

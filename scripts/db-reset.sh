@@ -9,6 +9,7 @@
 #   3. db/001_jagatitik.sql              core schema
 #   4. db/002_jagajalur.sql              gate extension
 #   5. db/003_worker.sql                 worker tables + jt_mark_level_fresh
+#   5b. db/004_gate_contact.sql          gate emergency contact + short name
 #   6. fixtures ingest                   volcano data must exist before the seed
 #   7. db/seed/010_seed.sql              gate.volcano_code REFERENCES volcano(code)
 #
@@ -49,7 +50,7 @@ echo "== 2. postgis extension =="
 "$PGBIN/psql" -d jagajalur -tAc "SELECT split_part(postgis_full_version(), ' ', 1) || ' on PG ' || current_setting('server_version');"
 
 echo "== 3-5. schema =="
-for f in db/001_jagatitik.sql db/002_jagajalur.sql db/003_worker.sql; do
+for f in db/001_jagatitik.sql db/002_jagajalur.sql db/003_worker.sql db/004_gate_contact.sql; do
   "$PGBIN/psql" "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -f "$f"
   echo "   applied $f"
 done

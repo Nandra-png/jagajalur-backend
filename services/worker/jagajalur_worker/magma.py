@@ -198,11 +198,35 @@ class MagmaClient:
 
     def _token(self) -> str:
         tok = self._stored_token()
-        if tok:
+        if tok and not self._token_expired(tok):
             return tok
         with _LOGIN_LOCK:                       # only one thread may log in
             tok = self._stored_token()           # another thread may have just done it
-            return tok or self.login()
+            if tok and not self._token_expired(tok):
+                return tok
+            return self.login()
+
+    def _token_expired(self, tok: str) -> bool:
+        """True when the stored token's own expired_at has passed.
+
+        MAGMA issues short-lived tokens (days_remaining can be 0), so a token that
+        was fine an hour ago can be dead now. Treating expired_at as advisory means
+        the first call after midnight burns a 401 and then waits out the 61-minute
+        gate before it can log in again. Checking the stored expiry turns that into
+        an immediate, allowed login.
+        """
+        with self._cur() as cur:
+            cur.execute("SELECT expired_at FROM magma_token WHERE id AND token = %s", (tok,))
+            row = cur.fetchone()
+        if not row or not row[0]:
+            return False
+        try:
+            expiry = datetime.fromisoformat(str(row[0]).replace("Z", "+00:00"))
+        except ValueError:
+            return False                        # unparsable: let the API decide
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        return expiry <= datetime.now(timezone.utc)
 
     # -------------------------------------------------------------------- call
     def get(self, route_key: str, backoff: tuple[int, ...] = (1, 4, 16)) -> Response:

@@ -85,4 +85,22 @@ SELECT g.id, 'Jalur uji Marapi', 'sintetis_uji',
 FROM gate g JOIN volcano v ON v.code = g.volcano_code
 WHERE g.name = 'Gerbang uji Marapi' AND NOT EXISTS (SELECT 1 FROM trail WHERE gate_id = g.id);
 
+-- --------------------------------------------------- gate contact + short name
+-- Numbers are placeholders marked UJI: the real gate contact is the managing
+-- organisation's own operational number and must be set per deployment.
+UPDATE gate SET
+  short_name = 'Ranupani',
+  emergency_contact = '0334-000-001 (uji)'
+WHERE name = 'Gerbang uji utara' AND (short_name IS NULL OR emergency_contact IS NULL);
+
+UPDATE gate SET
+  short_name = 'Agung',
+  emergency_contact = '0363-000-003 (uji)'
+WHERE name = 'Gerbang uji Agung' AND (short_name IS NULL OR emergency_contact IS NULL);
+
+UPDATE gate SET
+  short_name = 'Marapi',
+  emergency_contact = '0752-000-002 (uji)'
+WHERE name = 'Gerbang uji Marapi' AND (short_name IS NULL OR emergency_contact IS NULL);
+
 COMMIT;

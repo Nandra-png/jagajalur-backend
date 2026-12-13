@@ -51,9 +51,11 @@ def clean_magma_tables(dsn):
 
 
 def login_response(token="tok-1"):
+    # A real MAGMA token lives about a day, so the fixture must not look expired:
+    # an already-past expired_at now triggers a pre-emptive re-login by design.
     return httpx.Response(200, json={"token": token, "type": "Bearer",
                                      "days_remaining": 3,
-                                     "expired_at": "2026-12-13 00:00:00"})
+                                     "expired_at": "2099-12-31T23:59:59Z"})
 
 
 def test_login_stores_token_and_second_login_is_refused(live_cfg, clean_magma_tables):
@@ -208,3 +210,58 @@ def test_route_table_is_fixed(live_cfg, clean_magma_tables):
                                    lambda r: login_response())))
     with pytest.raises(KeyError):
         client.get("volcano/var")           # free-form paths are refused
+
+
+def test_expired_token_is_replaced_without_burning_a_401(live_cfg, clean_magma_tables):
+    """MAGMA issues tokens with days_remaining 0, so expired_at is checked directly.
+
+    Without this, the first call after expiry spends a 401 and then has to wait out
+    the 61-minute gate before it may log in, leaving every route stale for an hour.
+    """
+    calls = {"login": 0, "get": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/api/login/stakeholder"):
+            calls["login"] += 1
+            return httpx.Response(200, json={
+                "token": f"tok-{calls['login']}", "type": "Bearer",
+                "days_remaining": 0,
+                "expired_at": "2020-01-01T00:00:00Z",     # already past
+            })
+        calls["get"] += 1
+        return httpx.Response(200, json=[])
+
+    client = magma.MagmaClient(live_cfg, cursor_factory(live_cfg.database_url),
+                               http=httpx.Client(transport=httpx.MockTransport(handler)))
+    client.login()                                   # stores an already-expired token
+    assert calls["login"] == 1
+
+    # Pretend an hour passed, so the gate allows a login again.
+    with psycopg.connect(live_cfg.database_url) as con, con.cursor() as cur:
+        cur.execute("UPDATE magma_login SET attempted_at = now() - interval '62 minutes'")
+        con.commit()
+
+    resp = client.get("volcano_list", backoff=(0, 0, 0))
+    assert resp.status_code == 200
+    # It re-logged in before calling, instead of sending the dead token and eating a 401.
+    assert calls["login"] == 2
+    assert calls["get"] == 1
+
+
+def test_expired_token_still_respects_the_hourly_gate(live_cfg, clean_magma_tables):
+    """The expiry check must not become a way to log in more than once an hour."""
+    calls = {"login": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["login"] += 1
+        return httpx.Response(200, json={
+            "token": f"tok-{calls['login']}", "type": "Bearer",
+            "days_remaining": 0, "expired_at": "2020-01-01T00:00:00Z",
+        })
+
+    client = magma.MagmaClient(live_cfg, cursor_factory(live_cfg.database_url),
+                               http=httpx.Client(transport=httpx.MockTransport(handler)))
+    client.login()
+    with pytest.raises(magma.LoginTooSoon):
+        client.get("volcano_list", backoff=(0, 0, 0))
+    assert calls["login"] == 1

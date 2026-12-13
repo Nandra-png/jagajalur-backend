@@ -46,6 +46,10 @@ echo "== schema =="
 echo "001_jagatitik applied"
 "$PGBIN/psql" "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -f db/002_jagajalur.sql
 echo "002_jagajalur applied"
+"$PGBIN/psql" "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -f db/003_worker.sql
+echo "003_worker applied"
+"$PGBIN/psql" "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -f db/004_gate_contact.sql
+echo "004_gate_contact applied"
 
 "$PGBIN/psql" "$DATABASE_URL" -tAc \
   "SELECT (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE') AS tables,

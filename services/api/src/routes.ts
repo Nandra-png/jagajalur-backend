@@ -162,8 +162,8 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
   app.get("/api/gates", async (req, reply) => {
     const s = await currentUser(req, reply);
     const { rows } = await db.query(
-      `SELECT g.id, g.name, g.volcano_code,
-              v.name AS volcano_name, v.province,
+      `SELECT g.id, g.name, g.short_name, g.emergency_contact, g.volcano_code,
+              v.name AS volcano_name, v.province, v.regency, v.elevation_m,
               vb.level, vb.is_stale, vb.needs_check,
               (SELECT count(*) FROM v_trip_active t WHERE t.gate_id = g.id) AS active_trip_count,
               EXISTS (SELECT 1 FROM trail tr WHERE tr.gate_id = g.id) AS has_trail
@@ -179,9 +179,13 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
       gates: rows.map((r) => ({
         id: Number(r.id),
         name: r.name,
+        short_name: r.short_name ?? r.name,
         volcano_code: r.volcano_code,
         volcano_name: r.volcano_name,
         province: r.province,
+        regency: r.regency,
+        elevation_m: r.elevation_m == null ? null : Number(r.elevation_m),
+        emergency_contact: r.emergency_contact ?? null,
         level: Number(r.level),
         level_label: LEVEL_LABEL[Number(r.level)] ?? `Level ${r.level}`,
         is_stale: r.is_stale,
@@ -213,6 +217,20 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
       `SELECT fetched_at, stale_after FROM v_volcano_status WHERE code = $1`,
       [g.volcano_code],
     );
+
+    // Gate-level fields and the volcano's own point. The board shows where the
+    // gate sits and where the summit is, so the API sends both rather than
+    // letting the client guess from the trail's last vertex.
+    const meta = await db.query(
+      `SELECT g.short_name, g.emergency_contact,
+              ST_Y(g.geom::geometry) AS gate_lat, ST_X(g.geom::geometry) AS gate_lon,
+              v.name AS volcano_name, v.province, v.regency, v.elevation_m,
+              ST_Y(v.geom::geometry) AS volcano_lat, ST_X(v.geom::geometry) AS volcano_lon
+         FROM gate g JOIN volcano v ON v.code = g.volcano_code
+        WHERE g.id = $1`,
+      [gateId],
+    );
+    const m = meta.rows[0] ?? {};
 
     const zone = await db.query(
       `SELECT id, noticenumber, tanggal, rekomendasi_text,
@@ -285,12 +303,26 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
       gate: {
         id: Number(g.gate_id),
         name: g.name,
+        short_name: m.short_name ?? g.name,
         volcano_code: g.volcano_code,
         level,
         level_label: LEVEL_LABEL[level] ?? `Level ${level}`,
         is_stale: g.is_stale,
         stale_after: stale.rows[0]?.stale_after ?? null,
         data_fetched_at: stale.rows[0]?.fetched_at ?? null,
+        emergency_contact: m.emergency_contact ?? null,
+        gate_point: m.gate_lat != null && m.gate_lon != null
+          ? [num(m.gate_lon), num(m.gate_lat)]
+          : null,
+        volcano: {
+          name: m.volcano_name ?? null,
+          province: m.province ?? null,
+          regency: m.regency ?? null,
+          elevation_m: m.elevation_m == null ? null : Number(m.elevation_m),
+          point: m.volcano_lat != null && m.volcano_lon != null
+            ? [num(m.volcano_lon), num(m.volcano_lat)]
+            : null,
+        },
       },
       rekomendasi: zrow
         ? {
@@ -502,9 +534,14 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
       await assertOwnGate(c, gateId, s.orgId);
       await c.query(`SELECT id FROM gate WHERE id = $1 FOR UPDATE`, [gateId]); // serialise per gate
       const board = await c.query(
-        `SELECT gate_id, name, volcano_code, level, needs_check, active_zone_id, last_check_id,
-                decision, checked_at
-           FROM v_gate_board WHERE gate_id = $1`,
+        `SELECT gb.gate_id, gb.name, gb.volcano_code, gb.level, gb.needs_check,
+                gb.active_zone_id, gb.last_check_id, gb.decision, gb.checked_at,
+                g.emergency_contact, g.short_name,
+                v.name AS volcano_name, v.elevation_m, v.province
+           FROM v_gate_board gb
+           JOIN gate g ON g.id = gb.gate_id
+           LEFT JOIN volcano v ON v.code = gb.volcano_code
+          WHERE gb.gate_id = $1`,
         [gateId],
       );
       const g = board.rows[0];
@@ -544,8 +581,13 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
 
       const content = {
         gerbang: g.name,
+        gerbang_singkat: g.short_name ?? g.name,
         gunung: g.volcano_code,
+        gunung_nama: g.volcano_name ?? g.volcano_code,
+        elevasi_m: g.elevation_m == null ? null : Number(g.elevation_m),
+        provinsi: g.province ?? null,
         status_label: LEVEL_LABEL[Number(g.level)] ?? `Level ${g.level}`,
+        kontak_darurat: g.emergency_contact ?? null,
         rekomendasi: {
           text: chk.rekomendasi_text,
           noticenumber: chk.noticenumber,
