@@ -288,9 +288,14 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
       [gateId],
     );
 
+    // ack_code comes from the delivery the manager can confirm, so the board can link
+    // straight to /a/<code> instead of printing a link with an empty code.
     const alerts = await db.query(
       `SELECT a.id, a.severity, a.created_at, a.body,
-              (e.simulated) AS simulated
+              (e.simulated) AS simulated,
+              (SELECT d.ack_code FROM delivery d
+                WHERE d.alert_id = a.id AND d.ack_code IS NOT NULL
+                ORDER BY d.id LIMIT 1) AS ack_code
          FROM alert a JOIN event e ON e.id = a.event_id
         WHERE e.volcano_code = $1
           AND NOT EXISTS (SELECT 1 FROM org_ack oa WHERE oa.alert_id = a.id AND oa.org_id = $2)
