@@ -313,6 +313,8 @@ else
 fi
 printf '    Login ops       uji-ops@contoh.test (password sama dengan di atas)\n'
 printf '\n'
+printf '    Folder backend  %s\n' "$BACKEND_DIR"
+printf '    Folder frontend %s\n' "$FRONTEND_DIR"
 printf '    Log backend     %s/backend.log\n' "$LOGDIR"
 printf '    Log frontend    %s/frontend.log\n' "$LOGDIR"
 printf '    Hentikan semua  bash %s/stop.sh\n' "$WORKDIR"
