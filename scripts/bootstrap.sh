@@ -40,17 +40,17 @@ MISSING=""
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# The shared resolver knows the Windows install folders and the py launcher. Soft
+# mode keeps it from exiting: step 1 collects everything that is missing and prints
+# one message that fits the platform.
+JJ_PLATFORM_SOFT=1
+. "$(dirname "${BASH_SOURCE[0]}")/_platform.sh"
+
 have git || MISSING="$MISSING git"
 
 # Node: prefer 24, accept any node >= 20.
-NODE_BIN_DIR=""
-if [ -x /opt/homebrew/opt/node@24/bin/node ]; then
-  NODE_BIN_DIR=/opt/homebrew/opt/node@24/bin
-elif have node; then
-  NODE_BIN_DIR=$(dirname "$(command -v node)")
-fi
-if [ -n "$NODE_BIN_DIR" ]; then
-  export PATH="$NODE_BIN_DIR:$PATH"
+if [ -n "${NODE_BIN:-}" ]; then
+  export PATH="$NODE_BIN:$PATH"
   NODE_MAJOR=$(node -v | sed 's/^v//' | cut -d. -f1)
   if [ "${NODE_MAJOR:-0}" -lt 20 ]; then
     MISSING="$MISSING node>=20"
@@ -61,54 +61,63 @@ else
   MISSING="$MISSING node"
 fi
 
-# psql: prefer the Homebrew keg, otherwise PATH.
-PGBIN=""
-if [ -x /opt/homebrew/opt/postgresql@18/bin/psql ]; then
-  PGBIN=/opt/homebrew/opt/postgresql@18/bin
-elif have psql; then
-  PGBIN=$(dirname "$(command -v psql)")
-fi
-if [ -n "$PGBIN" ]; then
+# psql: resolved by _platform.sh, which turns a Windows bin folder into a usable
+# PGBIN by wrapping psql.exe.
+if [ -n "${PGBIN:-}" ] && [ -x "$PGBIN/psql" ]; then
   export PATH="$PGBIN:$PATH"
   ok "psql $("$PGBIN/psql" --version | sed 's/psql (PostgreSQL) //')"
 else
   MISSING="$MISSING postgresql"
 fi
 
-# Python 3.12 for the worker venv.
-PYTHON_BIN=""
-for candidate in /opt/homebrew/opt/python@3.12/bin/python3.12 python3.12 python3; do
-  if have "$candidate"; then PYTHON_BIN=$(command -v "$candidate"); break; fi
-done
-if [ -n "$PYTHON_BIN" ]; then
+# Python 3.12 or newer, for the worker venv.
+if [ -n "${PYTHON_BIN:-}" ]; then
   PYV=$("$PYTHON_BIN" -c 'import sys;print("%d.%d"%sys.version_info[:2])' 2>/dev/null)
   case "$PYV" in
-    3.1[2-9]|3.[2-9][0-9]) ok "python $PYV" ;;
-    *) MISSING="$MISSING python3.12" ;;
+    3.1[2-9]|3.[2-9][0-9]) ok "python $PYV ($PYTHON_BIN)" ;;
+    *) MISSING="$MISSING python>=3.12" ;;
   esac
 else
-  MISSING="$MISSING python3.12"
+  MISSING="$MISSING python>=3.12"
 fi
 
 have openssl && ok "openssl" || warn "openssl not found; secrets will be generated another way"
 
 if [ -n "$MISSING" ]; then
-  printf '\n  Missing:%s\n' "$MISSING"
-  printf '  macOS:  brew install node@24 python@3.12 postgresql@18 postgis gitleaks\n'
-  printf '  Linux:  sudo apt install postgresql-18 postgresql-18-postgis-3 python3.12 python3.12-venv\n'
-  printf '  Then:   install Node 24 from https://nodejs.org\n'
+  printf '\n  Missing:%s\n\n' "$MISSING"
+  if jj_is_windows; then
+    printf '  Windows, satu perintah di PowerShell (jalankan sebagai Administrator):\n'
+    printf '    winget install Git.Git\n'
+    printf '    winget install OpenJS.NodeJS.LTS\n'
+    printf '    winget install Python.Python.3.12\n'
+    printf '    winget install PostgreSQL.PostgreSQL.18\n\n'
+    printf '  PostGIS tidak ikut di paket itu. Setelah PostgreSQL terpasang, buka\n'
+    printf '  "Application Stack Builder" dari Start Menu, pilih PostgreSQL 18, lalu\n'
+    printf '  centang PostGIS 3.x. Tanpa PostGIS, tabel zona tidak bisa dibuat.\n\n'
+    printf '  Tutup dan buka lagi Git Bash setelah instalasi, lalu klik dua kali\n'
+    printf '  START-JAGAJALUR.bat sekali lagi. Skrip ini tidak menjalankan installer\n'
+    printf '  sendiri.\n'
+  else
+    printf '  macOS:  brew install node@24 python@3.12 postgresql@18 postgis gitleaks\n'
+    printf '  Linux:  sudo apt install postgresql-18 postgresql-18-postgis-3 python3.12 python3.12-venv\n'
+    printf '          lalu Node 24 dari https://nodejs.org\n'
+  fi
   die "Install the tools above, then run this again."
 fi
 
 # PostgreSQL must be running.
 if ! "$PGBIN/psql" -h 127.0.0.1 -p 5432 -d postgres -c 'select 1' >/dev/null 2>&1; then
   info "PostgreSQL is not answering; trying to start it"
-  if have brew; then brew services start postgresql@18 >/dev/null 2>&1 || true
-  elif have systemctl; then sudo systemctl start postgresql >/dev/null 2>&1 || true
+  if have brew; then
+    brew services start postgresql@18 >/dev/null 2>&1 || true
+  elif have systemctl; then
+    sudo systemctl start postgresql >/dev/null 2>&1 || true
+  elif jj_is_windows; then
+    net start postgresql-x64-18 >/dev/null 2>&1 || true
   fi
   sleep 3
   "$PGBIN/psql" -h 127.0.0.1 -p 5432 -d postgres -c 'select 1' >/dev/null 2>&1 \
-    || die "PostgreSQL is not running on 127.0.0.1:5432. Start it and run this again."
+    || die "PostgreSQL is not running on 127.0.0.1:5432. Start it with: $(postgres_start_hint)"
 fi
 ok "PostgreSQL answering on 127.0.0.1:5432"
 
