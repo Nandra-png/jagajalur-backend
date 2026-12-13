@@ -22,7 +22,7 @@ WEB_PORT="${WEB_PORT:-3000}"
 # repository's default branch does not carry this script, so cloning it again would
 # either fail or land on a branch without the setup.
 BACKEND_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FRONTEND_DIR="$WORKDIR/jagajalur-frontend"
+FRONTEND_DIR="${FRONTEND_DIR:-$WORKDIR/jagajalur-frontend}"
 
 ok()   { printf '  \033[32mOK\033[0m    %s\n' "$1"; }
 info() { printf '  \033[36m..\033[0m    %s\n' "$1"; }
@@ -275,6 +275,25 @@ done
 # ---------------------------------------------------------------- 7. summary
 step 7 "Ready"
 
+# Prove the frontend really is reading the local API, not its in-memory sample data.
+# Without this check a broken BACKEND_URL still looks like a working demo.
+info "memeriksa sambungan aplikasi ke API lokal"
+WIRED=""
+for _ in $(seq 1 20); do
+  if curl -sf -m 5 "http://127.0.0.1:$WEB_PORT/api/gates" -o /tmp/jj_gates.json 2>/dev/null; then
+    # 401 is the honest answer without a session: it means the route reached the API.
+    WIRED=1; break
+  fi
+  CODE=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$WEB_PORT/api/gates" 2>/dev/null)
+  if [ "$CODE" = "401" ] || [ "$CODE" = "200" ]; then WIRED=1; break; fi
+  sleep 1
+done
+if [ -n "$WIRED" ]; then
+  ok "aplikasi terhubung ke API lokal"
+else
+  warn "aplikasi belum menjawab /api/gates; periksa $LOGDIR/frontend.log"
+fi
+
 # The demo password was set (or read) in step 4.
 DEMO_USER="uji-gerbang@contoh.test"
 CREDS_FILE="$HOME/jagajalur-private/demo-credentials.txt"
@@ -284,7 +303,7 @@ fi
 
 printf '\n'
 printf '  \033[1mJagaJalur is running\033[0m\n\n'
-printf '    Buka aplikasi   \033[4mhttp://localhost:%s\033[0m\n' "$WEB_PORT"
+printf '    Buka aplikasi   \033[4mhttp://127.0.0.1:%s\033[0m\n' "$WEB_PORT"
 printf '    API langsung    http://127.0.0.1:%s/healthz\n\n' "$API_PORT"
 printf '    Login gerbang   %s\n' "$DEMO_USER"
 if [ -n "${DEMO_PASS:-}" ]; then
@@ -318,8 +337,8 @@ STOP
 chmod +x "$WORKDIR/stop.sh"
 
 # Try to open the browser; ignore the failure on a headless machine.
-if command -v open >/dev/null 2>&1; then open "http://localhost:$WEB_PORT" >/dev/null 2>&1 || true
-elif command -v xdg-open >/dev/null 2>&1; then xdg-open "http://localhost:$WEB_PORT" >/dev/null 2>&1 || true
+if command -v open >/dev/null 2>&1; then open "http://127.0.0.1:$WEB_PORT" >/dev/null 2>&1 || true
+elif command -v xdg-open >/dev/null 2>&1; then xdg-open "http://127.0.0.1:$WEB_PORT" >/dev/null 2>&1 || true
 elif command -v start >/dev/null 2>&1; then start "http://localhost:$WEB_PORT" >/dev/null 2>&1 || true
 fi
 
