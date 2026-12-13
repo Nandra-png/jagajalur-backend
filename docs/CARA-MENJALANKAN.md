@@ -67,7 +67,10 @@ Alternatif Windows: WSL 2 (`wsl --install`), lalu ikuti langkah Linux di dalam W
 
 Keduanya menjalankan `scripts/bootstrap.sh`, yang melakukan tujuh langkah:
 
-1. memeriksa Git, Node, Python, PostgreSQL, dan menyalakan PostgreSQL bila mati
+1. **cek dependency project** — mencetak status setiap alat, lalu memasang yang
+   kurang lewat `winget` (Windows), `brew` (macOS) atau `apt` (Linux), dan memeriksa
+   ulang. Kalau ada yang tidak bisa dipasang otomatis, ia berhenti dan memberi
+   perintah manualnya
 2. meng-clone `jagajalur-backend` (branch `nimoja`) dan `jagajalur-frontend` ke
    `~/jagajalur` — branch `nimoja` dipakai karena skrip setup ada di sana
 3. memasang dependency backend (venv Python + `npm ci` di `services/api`)
@@ -76,6 +79,27 @@ Keduanya menjalankan `scripts/bootstrap.sh`, yang melakukan tujuh langkah:
 5. memasang dependency frontend dan menulis `.env.local`
 6. menyalakan API, worker, dan aplikasi, lalu menunggu sampai ketiganya menjawab
 7. mencetak alamat dan akun login
+
+Contoh keluaran langkah 1:
+
+```
+[1/7] Cek dependency project
+
+  CEK DEPENDENCY PROJECT
+
+      git        OK             v2.47.1
+      node       OK             v24.19.0
+      python     OK             python 3.12
+      postgresql OK             18.7 (Homebrew)
+      openssl    OK             OpenSSL 3.5.1
+      gitleaks   TIDAK ADA      opsional, hanya untuk pemeriksaan keamanan
+
+  Semua dependency siap.
+```
+
+Kalau ada yang belum terpasang, baris itu berubah menjadi `TIDAK ADA` lalu
+`TERPASANG` setelah dipasang. Yang tidak bisa dipasang otomatis (PostGIS di Windows)
+akan dijelaskan perintahnya.
 
 Aman dijalankan berkali-kali. Database yang sudah terisi tidak dihapus, dan
 `.env` yang sudah ada tidak ditimpa.
