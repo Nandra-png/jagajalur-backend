@@ -802,14 +802,19 @@ export async function registerRoutes(app: FastifyInstance, deps: Deps): Promise<
   app.get("/api/impact", async (req, reply) => {
     const { rows } = await db.query(
       `SELECT g.id AS gate_id, g.name,
+              COALESCE(v.name, g.volcano_code) AS volcano_name,
+              v.province,
               (SELECT count(*) FROM gate_check gc WHERE gc.gate_id = g.id AND gc.checked_at::date = current_date) AS decisions_today,
               (SELECT count(*) FROM trip t WHERE t.gate_id = g.id AND t.start_date = current_date) AS trips_today,
               (SELECT count(*) FROM trip t WHERE t.gate_id = g.id AND t.status = 'naik') AS trips_on_trail,
               (SELECT count(*) FROM delivery d JOIN alert a ON a.id = d.alert_id
                  JOIN event e ON e.id = a.event_id
                 WHERE e.volcano_code = g.volcano_code AND d.status = 'acked') AS acks
-         FROM gate g ORDER BY g.id`,
+         FROM gate g
+         LEFT JOIN volcano v ON v.code = g.volcano_code
+        ORDER BY g.id`,
     );
+    reply.header("cache-control", "no-store");
     return { gates: rows };
   });
 
