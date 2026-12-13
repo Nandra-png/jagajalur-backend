@@ -9,7 +9,7 @@
 # that database gives different results, so each suite starts clean.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PGBIN="${PGBIN:-/opt/homebrew/opt/postgresql@18/bin}"
+. "$(dirname "$0")/_platform.sh"
 export PGTZ=UTC          # the reference outputs were captured with a UTC session;
                          # timestamptz renders differently under Asia/Jakarta
 # shellcheck disable=SC1091

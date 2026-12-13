@@ -16,7 +16,7 @@ cd "$(dirname "$0")/.."
 [ -f .env ] && { set -a; . ./.env; set +a; }       # DATABASE_URL for the psql checks
 : "${DATABASE_URL:?DATABASE_URL missing: create .env (bash scripts/gen-env.sh)}"
 API="${API:-http://127.0.0.1:4000}"
-PGBIN="${PGBIN:-/opt/homebrew/opt/postgresql@18/bin}"
+. "$(dirname "$0")/_platform.sh"
 JAR="$(mktemp)"; trap 'rm -f "$JAR"' EXIT
 CRED="$HOME/jagajalur-private/demo-credentials.txt"
 PY="$(command -v python3)"
@@ -158,8 +158,9 @@ code=$(curl -sS -b "$JAR" -o /dev/null -w '%{http_code}' -H 'content-type: appli
 OPS_PW=$(awk -F' : ' '/uji-ops@contoh.test/{print $2}' "$CRED")
 if [ -n "$OPS_PW" ]; then
   OJAR="$(mktemp)"
+  ops_body=$("$PY" -c "import json,sys;print(json.dumps({'email':'uji-ops@contoh.test','password':sys.argv[1]}))" "$OPS_PW")
   curl -sS -c "$OJAR" -o /dev/null -H 'content-type: application/json' \
-    -d "$("$PY" -c "import json,sys;print(json.dumps({'email':'uji-ops@contoh.test','password':sys.argv[1]}))" "$OPS_PW")" "$API/api/auth/login"
+    -d "$ops_body" "$API/api/auth/login"
   code=$(curl -sS -b "$OJAR" -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d "$dec" "$API/api/gates/1/checks")
   [ "$code" = "403" ] && pass "ops role cannot decide (403)" || fail "ops decision" "got $code"
   rm -f "$OJAR"
@@ -174,8 +175,9 @@ fi
     FROM org o WHERE o.name = 'UJI Lembaga Lain (smoke)'
      AND NOT EXISTS (SELECT 1 FROM org_user WHERE email = 'uji-lain@contoh.test');" >/dev/null
 XJAR="$(mktemp)"
+lain_body=$("$PY" -c "import json,sys;print(json.dumps({'email':'uji-lain@contoh.test','password':sys.argv[1]}))" "$PW")
 curl -sS -c "$XJAR" -o /dev/null -H 'content-type: application/json' \
-  -d "$("$PY" -c "import json,sys;print(json.dumps({'email':'uji-lain@contoh.test','password':sys.argv[1]}))" "$PW")" "$API/api/auth/login"
+  -d "$lain_body" "$API/api/auth/login"
 code=$(curl -sS -b "$XJAR" -o /dev/null -w '%{http_code}' "$API/api/gates/1/board")
 [ "$code" = "404" ] && pass "other organisation cannot read this gate (404)" || fail "cross-org board" "got $code"
 code=$(curl -sS -b "$XJAR" -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d "$dec" "$API/api/gates/1/checks")

@@ -6,8 +6,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-PGBIN="${PGBIN:-/opt/homebrew/opt/postgresql@18/bin}"
-NODE_BIN="${NODE_BIN:-/opt/homebrew/opt/node@24/bin}"
+. "$(dirname "$0")/_platform.sh"
 export PATH="$NODE_BIN:$PATH"
 # shellcheck disable=SC1091
 set -a; . ./.env; set +a

@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 # shellcheck disable=SC1091
 set -a; . ./.env; set +a
 
-NODE_BIN="${NODE_BIN:-/opt/homebrew/opt/node@24/bin}"
+. "$(dirname "$0")/_platform.sh"
 export PATH="$NODE_BIN:$PATH"
 PY="./.venv/bin/python"
 [ -x "$PY" ] || { echo "venv missing: .venv"; exit 1; }
@@ -37,10 +37,10 @@ cleanup() {
 }
 trap cleanup INT TERM EXIT
 
-( cd services/worker && PYTHONPATH=. "../../$PY" -m jagajalur_worker.scheduler 2>&1 | sed -u 's/^/[worker] /' ) &
+( cd services/worker && PYTHONPATH=. "../../$PY" -m jagajalur_worker.scheduler 2>&1 | $SED_UNBUFFERED 's/^/[worker] /' ) &
 pids+=($!)
 
-( cd services/api && npx tsx src/server.ts 2>&1 | sed -u 's/^/[api   ] /' ) &
+( cd services/api && npx tsx src/server.ts 2>&1 | $SED_UNBUFFERED 's/^/[api   ] /' ) &
 pids+=($!)
 
 echo "[dev] worker mode: $WORKER_MODE · api on http://${API_HOST:-127.0.0.1}:${API_PORT:-4000}"

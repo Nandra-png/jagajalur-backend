@@ -18,7 +18,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PGBIN="${PGBIN:-/opt/homebrew/opt/postgresql@18/bin}"
+. "$(dirname "$0")/_platform.sh"
 FIXTURES="${FIXTURES_DIR:-fixtures/magma}"
 DO_SEED=1
 [ "${1:-}" = "--yes" ] || { echo "refusing to drop the database without --yes"; exit 2; }
@@ -30,7 +30,7 @@ set -a; . ./.env; set +a
 : "${DATABASE_URL:?.env has no DATABASE_URL}"
 
 PY="./.venv/bin/python"
-[ -x "$PY" ] || { echo "venv missing: create it: /opt/homebrew/opt/python@3.12/bin/python3.12 -m venv .venv"; exit 1; }
+[ -x "$PY" ] || { echo "venv missing: create it: $PYTHON_BIN -m venv .venv && .venv/bin/pip install -r services/worker/requirements-dev.txt"; exit 1; }
 
 if ! "$PGBIN/psql" -q -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='jagajalur'" | grep -q 1; then
   echo "role jagajalur does not exist yet: run 'bash scripts/db-setup.sh' once first"; exit 1

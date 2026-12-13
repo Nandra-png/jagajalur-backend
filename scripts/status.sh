@@ -5,7 +5,8 @@
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
-export PATH="/opt/homebrew/opt/node@24/bin:$PATH"
+. "$(dirname "$0")/_platform.sh"
+export PATH="$NODE_BIN:$PATH"
 [ -f .env ] && { set -a; . ./.env; set +a; }
 API_PORT=${API_PORT:-4000}
 

@@ -20,20 +20,33 @@ JagaJalur does not decide, does not forecast, and is **not** an official PVMBG w
 | `fixtures/magma/` | 51 real MAGMA responses (2026-12-10) + manifest + reference; no credentials |
 | `services/worker/` | Python 3.12 worker: MAGMA client, scheduler, ingest, parser, events, alerts, sender, simulation CLI |
 | `services/api/` | Node 24 + Fastify + TypeScript API (14 endpoints) |
-| `scripts/` | `gen-env`, `db-setup`, `db-reset`, `run-sql-tests`, `dev-backend`, `smoke`, `check-all`, `proof-gitleaks` |
-| `docs/` | `CONTEXT.md` (brief intake), `PLAN.md`, `api-contract.md`, `api-magma.md`, `security.md`, `components.md`, `running-backend.md`, `handoff-frontend.md`, `ai.md` |
+| `scripts/` | `_platform.sh` (OS/tool resolution), `gen-env`, `db-setup`, `db-reset`, `run-sql-tests`, `dev-backend`, `smoke`, `check-all`, `status`, `probe-magma`, `proof-gitleaks` |
+| `docs/` | `setup-and-running.md` (step-by-step, all OSes), `CONTEXT.md` (brief intake), `PLAN.md`, `api-contract.md`, `api-magma.md`, `security.md`, `components.md`, `running-backend.md`, `handoff-frontend.md`, `ai.md` |
 
-## Quick start (macOS, Homebrew, no Docker)
+## Quick start (macOS, Linux or Windows)
+
+Step-by-step, with every file explained and notes for AI agents:
+**`docs/setup-and-running.md`**.
+
+macOS with Homebrew, the shortest path:
 
 ```bash
 brew install node@24 python@3.12 postgresql@18 postgis gitleaks
 brew services start postgresql@18
-export PATH="/opt/homebrew/opt/node@24/bin:/opt/homebrew/opt/postgresql@18/bin:$PATH"
+
+python3.12 -m venv .venv
+.venv/bin/pip install -r services/worker/requirements-dev.txt
+(cd services/api && npm ci)
 
 bash scripts/gen-env.sh          # creates .env with random secrets (never overwrites)
+bash scripts/db-setup.sh         # once per machine: role + database + postgis
 bash scripts/db-reset.sh --yes   # schema + fixtures ingest + seed
 bash scripts/dev-backend.sh      # worker (fixtures) + API on http://127.0.0.1:4000
 ```
+
+On Linux and Windows (WSL or Git Bash) the same commands work; the scripts resolve
+`psql`, `node` and `python3.12` from `PATH` when the Homebrew keg is absent, so
+nothing needs editing. See `docs/setup-and-running.md` for the per-OS packages.
 
 Prove it works:
 
@@ -42,7 +55,9 @@ bash scripts/smoke.sh            # 42 checks over HTTP, PASS/FAIL
 bash scripts/check-all.sh        # SQL suites, pytest, typecheck, gitleaks, audits
 ```
 
-Full detail: `docs/running-backend.md`. Frontend integration: `docs/handoff-frontend.md`.
+Full detail: `docs/running-backend.md` (macOS deep dive) and
+`docs/setup-and-running.md` (all OSes, every file explained, AI-agent notes).
+Frontend integration: `docs/handoff-frontend.md`.
 
 ## MAGMA API usage
 

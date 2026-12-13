@@ -9,6 +9,7 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.."
 BASE=${BASE:-http://127.0.0.1:4000}
+. "$(dirname "$0")/_platform.sh"
 OUT=${OUT:-/tmp/jagajalur-tour}
 CRED=${CRED:-$HOME/jagajalur-private/demo-credentials.txt}
 JAR=$(mktemp -t jagajalur-tour)
@@ -64,7 +65,7 @@ hit checks POST /api/gates/1/checks \
      '{zone_id:$z, level_seen:$l, decision:"buka_sampai", open_until_poi_id:$p, note:"tour"}')"
 
 note "5. trips + card"
-TODAY=$(date +%F); TOM=$(date -v+1d +%F)
+TODAY=$(date +%F); TOM=$(date_shift_days 1 +%F)
 hit trips POST /api/gates/1/trips \
   "$(jq -nc --arg ref "TOUR-$(date +%s)" --arg a "$TODAY" --arg b "$TOM" \
      '{booking_ref:$ref, group_size:4, start_date:$a, end_date:$b, leader_phone:"+6281234567890", consent:true}')"

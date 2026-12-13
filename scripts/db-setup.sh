@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PGBIN="${PGBIN:-/opt/homebrew/opt/postgresql@18/bin}"
+. "$(dirname "$0")/_platform.sh"
 [ -x "$PGBIN/psql" ] || { echo "psql not found at $PGBIN"; exit 1; }
 [ -f .env ] || { echo ".env missing: run: bash scripts/gen-env.sh"; exit 1; }
 
